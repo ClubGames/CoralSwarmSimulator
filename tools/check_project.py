@@ -43,6 +43,7 @@ def main() -> int:
 
     project = read("project.godot")
     check('run/main_scene="res://scenes/main.tscn"' in project, "главная сцена прописана")
+    check("textures/vram_compression/import_etc2_astc=true" in project, "ETC2/ASTC включён (нужен для Android в Godot 4.3)")
     for auto in ("GameState", "Sound"):
         m = re.search(rf'^{auto}="\*?(res://[^"]+)"', project, re.M)
         check(bool(m) and (ROOT / m.group(1).removeprefix("res://")).is_file(),
