@@ -38,6 +38,16 @@ jobs:
         shell: bash
         run: '"$GODOT_BIN" --headless --path . --import'
 
+      - name: Smoke test (run the game headlessly for 180 frames)
+        shell: bash
+        run: |
+          set -o pipefail
+          "$GODOT_BIN" --headless --path . --quit-after 180 2>&1 | tee "$RUNNER_TEMP/smoke.log"
+          if grep -E "SCRIPT ERROR|Parse Error|Failed loading resource|Invalid call" "$RUNNER_TEMP/smoke.log"; then
+            echo "::error::Smoke test found script errors (see log above)"
+            exit 1
+          fi
+
       - name: Export Windows Desktop
         shell: bash
         run: |
@@ -157,6 +167,11 @@ jobs:
           "$GODOT_BIN" --headless --path . --export-debug "Android" "builds/CoralSwarmSimulator-Android.apk" 2>&1 | tee -a "$RUNNER_TEMP/export-android.log"
           test -f "builds/CoralSwarmSimulator-Android.apk"
           ls -lh builds
+
+      - name: Verify APK signature and contents
+        run: |
+          "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" verify --verbose builds/CoralSwarmSimulator-Android.apk
+          python3 -c "import zipfile; z = zipfile.ZipFile('builds/CoralSwarmSimulator-Android.apk'); libs = [n for n in z.namelist() if n.endswith('libgodot_android.so')]; print('native libs:', libs); assert len(libs) >= 1"
 
       - name: Show export log in summary
         if: always()
