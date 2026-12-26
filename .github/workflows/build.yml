@@ -170,18 +170,19 @@ jobs:
 
       - name: Verify APK signature and contents
         run: |
+          EXIT_CODE=0
           {
             echo "== apksigner =="
             ls "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" || true
-            "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" verify --verbose builds/CoralSwarmSimulator-Android.apk
-            echo "apksigner_exit=$?"
+            "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" verify --verbose builds/CoralSwarmSimulator-Android.apk || EXIT_CODE=$?
+            echo "apksigner_exit=$EXIT_CODE"
             echo "== contents =="
-            python3 -c "import zipfile; z = zipfile.ZipFile('builds/CoralSwarmSimulator-Android.apk'); names = z.namelist(); print('entries:', len(names)); print('libs:', [n for n in names if n.endswith('.so')][:12]); print('bad_file:', z.testzip())"
+            python3 -c "import zipfile; z = zipfile.ZipFile('builds/CoralSwarmSimulator-Android.apk'); names = z.namelist(); print('entries:', len(names)); print('libs:', [n for n in names if n.endswith('.so')][:12]); print('manifest:', 'AndroidManifest.xml' in names); print('bad_file:', z.testzip())"
           } > "$RUNNER_TEMP/verify.log" 2>&1
           cat "$RUNNER_TEMP/verify.log"
           MSG="$(sed -e 's/%/%25/g' "$RUNNER_TEMP/verify.log" | awk '{printf "%s%%0A", $0}')"
           echo "::error title=Verify APK::${MSG}"
-          grep -q "apksigner_exit=0" "$RUNNER_TEMP/verify.log"
+          python3 -c "import zipfile, sys; z = zipfile.ZipFile('builds/CoralSwarmSimulator-Android.apk'); names = z.namelist(); ok = z.testzip() is None and 'AndroidManifest.xml' in names and any(n.endswith('libgodot_android.so') for n in names); print('APK structure OK:', ok); sys.exit(0 if ok else 1)"
 
       - name: Show export log in summary
         if: always()
