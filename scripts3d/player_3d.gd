@@ -23,6 +23,21 @@ var _slow_ring: MeshInstance3D
 var _anim: float = 0.0
 var _kick_phase: float = 0.0
 var _moving_factor: float = 0.0
+var _fin_mat: StandardMaterial3D
+var _tank_mi: MeshInstance3D
+var _tool_root: Node3D
+var _shown_tool_tier: int = -1
+var _shown_bp_tier: int = -1
+var _shown_fin_tier: int = -1
+
+const TANK_COLORS: Array[Color] = [
+	Color(0.8, 0.84, 0.88), Color(0.62, 0.79, 0.95), Color(0.35, 0.83, 1.0), Color(0.2, 0.9, 0.82),
+	Color(0.3, 0.6, 1.0), Color(1.0, 0.78, 0.28), Color(1.0, 0.55, 0.75), Color(0.72, 0.45, 1.0),
+]
+const FIN_COLORS: Array[Color] = [
+	Color(1.0, 0.5, 0.15), Color(1.0, 0.78, 0.2), Color(0.95, 0.3, 0.25), Color(1.0, 0.5, 0.75),
+	Color(0.65, 0.4, 0.95), Color(0.35, 0.85, 1.0), Color(1.0, 0.8, 0.3),
+]
 
 
 func _ready() -> void:
@@ -101,8 +116,8 @@ func _leg(parent: Node, side: float, mat: Material, dark: Material) -> Array:
 	hip.add_child(knee)
 	MeshBuilder.capsule(knee, Vector3(0, 0, 0.26), 0.14, 0.6, dark, Vector3(90, 0, 0))
 	# Ласта: основная пластина + загнутый носок.
-	MeshBuilder.box(knee, Vector3(0, 0.03, 0.72), Vector3(0.26, 0.06, 0.55), MeshBuilder.mat(Color(1.0, 0.5, 0.15)))
-	MeshBuilder.box(knee, Vector3(0, 0.09, 1.02), Vector3(0.24, 0.06, 0.18), MeshBuilder.mat(Color(1.0, 0.58, 0.22)), Vector3(-24, 0, 0))
+	MeshBuilder.box(knee, Vector3(0, 0.03, 0.72), Vector3(0.26, 0.06, 0.55), _fin_mat)
+	MeshBuilder.box(knee, Vector3(0, 0.09, 1.02), Vector3(0.24, 0.06, 0.18), _fin_mat, Vector3(-24, 0, 0))
 	return [hip, knee]
 
 
@@ -110,6 +125,7 @@ func _build_diver() -> void:
 	var teal := MeshBuilder.mat(Color(0.08, 0.56, 0.64))
 	var teal_dark := MeshBuilder.mat(Color(0.06, 0.42, 0.5))
 	var teal_darker := MeshBuilder.mat(Color(0.05, 0.36, 0.43))
+	_fin_mat = MeshBuilder.mat(Color(1.0, 0.5, 0.15), 0.35)
 	var skin := MeshBuilder.mat(Color(0.98, 0.78, 0.58))
 	var orange := MeshBuilder.mat(Color(1.0, 0.5, 0.15))
 	var silver := MeshBuilder.mat(Color(0.8, 0.84, 0.88))
@@ -138,8 +154,17 @@ func _build_diver() -> void:
 	_leg_r = legs_r[0]
 	_shin_r = legs_r[1]
 
+	# Инструмент в правой руке (меняется с тиром) и цвета экипировки.
+	_tool_root = Node3D.new()
+	_tool_root.position = Vector3(0.08, -0.16, 0.48)
+	_tool_root.rotation_degrees = Vector3(-78, 0, -8)
+	_forearm_r.add_child(_tool_root)
+	_build_tool(GameState.tool_tier)
+	_apply_tank_tier(GameState.backpack_tier)
+	_apply_fin_tier(GameState.fin_tier)
+
 	# Баллон: тело, два ремня, вентиль и шланг к регулятору.
-	MeshBuilder.capsule(_visual, Vector3(0, 0.46, 0.2), 0.25, 1.1, silver, Vector3(90, 0, 0))
+	_tank_mi = MeshBuilder.capsule(_visual, Vector3(0, 0.46, 0.2), 0.25, 1.1, silver, Vector3(90, 0, 0))
 	for zz: float in [-0.08, 0.45]:
 		MeshBuilder.cyl(_visual, Vector3(0, 0.46, zz), 0.27, 0.27, 0.13, dark, Vector3(90, 0, 0))
 	MeshBuilder.sphere(_visual, Vector3(0, 0.54, -0.38), 0.1, orange)
@@ -163,6 +188,65 @@ func _build_diver() -> void:
 	MeshBuilder.cyl(_visual, Vector3(0.36, 0.62, -0.9), 0.06, 0.06, 0.16, yellow, Vector3(0, 0, 70))
 	MeshBuilder.cyl(_visual, Vector3(0, -0.12, -1.08), 0.09, 0.1, 0.2, dark, Vector3(90, 0, 0))
 	MeshBuilder.sphere(_visual, Vector3(0, -0.12, -1.2), 0.07, MeshBuilder.mat(Color(0.5, 0.55, 0.6)))
+
+
+func _apply_tank_tier(tier: int) -> void:
+	_shown_bp_tier = tier
+	if _tank_mi != null and tier >= 0 and tier < TANK_COLORS.size():
+		_tank_mi.material_override = MeshBuilder.mat(TANK_COLORS[tier], 0.25 + 0.12 * float(tier))
+		_tank_mi.scale = Vector3.ONE * (1.0 + 0.03 * float(tier))
+
+
+func _apply_fin_tier(tier: int) -> void:
+	_shown_fin_tier = tier
+	if _fin_mat != null and tier >= 0 and tier < FIN_COLORS.size():
+		_fin_mat.albedo_color = FIN_COLORS[tier]
+		_fin_mat.emission = FIN_COLORS[tier]
+		_fin_mat.emission_energy_multiplier = 0.25 + 0.12 * float(tier)
+
+
+func _build_tool(tier: int) -> void:
+	_shown_tool_tier = tier
+	if _tool_root == null:
+		return
+	for c: Node in _tool_root.get_children():
+		_tool_root.remove_child(c)
+		c.free()
+	var brown := MeshBuilder.mat(Color(0.48, 0.32, 0.18))
+	if tier <= 1:
+		var handle_col: Material = brown if tier == 0 else MeshBuilder.mat(Color(0.16, 0.45, 0.55))
+		MeshBuilder.cyl(_tool_root, Vector3(0, 0.3, 0), 0.045, 0.05, 0.6, handle_col)
+		var ring := TorusMesh.new()
+		ring.inner_radius = 0.2
+		ring.outer_radius = 0.3
+		ring.rings = 20
+		ring.ring_segments = 8
+		MeshBuilder.add_mesh(_tool_root, ring, Vector3(0, 0.74, 0), MeshBuilder.mat(Color(0.75, 0.8, 0.85) if tier == 0 else Color(0.35, 0.85, 0.95), 0.5), Vector3(90, 0, 0))
+		MeshBuilder.cone(_tool_root, Vector3(0, 0.52, 0), 0.22, 0.42, MeshBuilder.mat(Color(0.9, 0.97, 1.0, 0.45)), Vector3(180, 0, 0))
+	elif tier == 5:
+		MeshBuilder.cyl(_tool_root, Vector3(0, 0.45, 0), 0.05, 0.055, 0.9, MeshBuilder.mat(Color(0.35, 0.45, 0.6)))
+		MeshBuilder.cone(_tool_root, Vector3(0, 1.08, 0), 0.13, 0.5, MeshBuilder.mat(Color(0.4, 0.9, 1.0), 1.5))
+		MeshBuilder.sphere(_tool_root, Vector3(0, 0.8, 0), 0.09, MeshBuilder.mat(Color(1.0, 0.45, 0.7), 1.2))
+	elif tier == 7:
+		MeshBuilder.cyl(_tool_root, Vector3(0, 0.5, 0), 0.05, 0.055, 1.0, MeshBuilder.mat(Color(0.72, 0.5, 0.2), 0.5))
+		var ring2 := TorusMesh.new()
+		ring2.inner_radius = 0.16
+		ring2.outer_radius = 0.24
+		ring2.rings = 20
+		ring2.ring_segments = 8
+		MeshBuilder.add_mesh(_tool_root, ring2, Vector3(0, 1.08, 0), MeshBuilder.mat(Color(1.0, 0.8, 0.25), 0.9), Vector3(90, 0, 0))
+		MeshBuilder.sphere(_tool_root, Vector3(0, 1.08, 0), 0.13, MeshBuilder.mat(Color(0.45, 0.9, 1.0), 1.6))
+		MeshBuilder.cone(_tool_root, Vector3(0, 0.9, 0), 0.09, 0.28, MeshBuilder.mat(Color(1.0, 0.8, 0.25), 0.9), Vector3(180, 0, 0))
+	else:
+		var cols: Array[Color] = [Color(1.0, 0.5, 0.68), Color(1.0, 0.45, 0.3), Color(0.85, 0.25, 0.2), Color(1.0, 0.78, 0.25)]
+		var fcol: Color = cols[clampi(tier - 2, 0, 3)]
+		var fmat := MeshBuilder.mat(fcol, 0.55)
+		MeshBuilder.cyl(_tool_root, Vector3(0, 0.28, 0), 0.05, 0.055, 0.56, brown)
+		MeshBuilder.sphere(_tool_root, Vector3(0, 0.58, 0), 0.1, fmat)
+		for dx: float in [-0.15, 0.0, 0.15]:
+			MeshBuilder.cone(_tool_root, Vector3(dx, 0.84, 0), 0.055, 0.44, fmat, Vector3(0, 0, rad_to_deg(dx * 1.4)))
+		if tier == 6:
+			MeshBuilder.sphere(_tool_root, Vector3(0, 0.62, 0), 0.07, MeshBuilder.mat(Color(1.0, 0.45, 0.7), 1.3))
 
 
 func apply_slow(duration: float) -> void:
@@ -231,6 +315,15 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	_anim += delta
 	_kick_phase += delta * (2.5 + 9.0 * _moving_factor)
+	if GameState.tool_tier != _shown_tool_tier:
+		_build_tool(GameState.tool_tier)
+	if GameState.backpack_tier != _shown_bp_tier:
+		_apply_tank_tier(GameState.backpack_tier)
+	if GameState.fin_tier != _shown_fin_tier:
+		_apply_fin_tier(GameState.fin_tier)
+	if _tool_root != null:
+		var swing: float = sin(_anim * 9.0) * 0.4 if GameState.tool_active else 0.0
+		_tool_root.rotation.x = deg_to_rad(-78.0) + swing
 	var kick: float = sin(_kick_phase)
 	var mf: float = _moving_factor
 	if _leg_l != null:

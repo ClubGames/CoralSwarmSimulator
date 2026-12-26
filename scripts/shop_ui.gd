@@ -103,6 +103,17 @@ func _no_focus(n: Node) -> void:
 		_no_focus(c)
 
 
+func _add_icon(row: HBoxContainer, path: String) -> void:
+	if not ResourceLoader.exists(path):
+		return
+	var tr := TextureRect.new()
+	tr.texture = load(path) as Texture2D
+	tr.custom_minimum_size = Vector2(56, 56)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	row.add_child(tr)
+
+
 func _refresh() -> void:
 	_title_label.text = "Ракушек: %s    •    Жемчуга: %d" % [GameData.fmt(GameState.shells), GameState.pearls]
 	for child: Node in _content.get_children():
@@ -163,6 +174,12 @@ func _fill_tier_tab(items: Array, owned_tier: int, stat_key: String, _stat_unit:
 			stat_text = " Вместимость: %s планктона" % GameData.fmt(int(item[stat_key]))
 		else:
 			stat_text = "Мощность: %d" % int(item[stat_key])
+		var icon_prefix: String = "tool_"
+		if stat_key == "capacity":
+			icon_prefix = "backpack_"
+		elif stat_key == "mult":
+			icon_prefix = "fin_"
+		_add_icon(row, "res://icons/items/%s%d.png" % [icon_prefix, i])
 		_row_texts(row, String(item["name"]), String(item["desc"]), stat_text)
 		var btn: Button = UiStyle.make_button("", Color(0.12, 0.6, 0.3, 0.95), 16)
 		row.add_child(btn)
@@ -186,6 +203,7 @@ func _fill_tier_tab(items: Array, owned_tier: int, stat_key: String, _stat_unit:
 func _fill_helpers() -> void:
 	# Обычные рыбки.
 	var row1: HBoxContainer = _make_row()
+	_add_icon(row1, "res://icons/items/helper.png")
 	_row_texts(row1, "Светящаяся рыбка  (у тебя: %d из %d)" % [GameState.helper_count, GameData.MAX_HELPERS],
 		"Ещё один помощник в улье: собирает планктон, качает связь и становится сильнее с уровнем.",
 		"Цена растёт с каждой новой рыбкой")
@@ -205,6 +223,7 @@ func _fill_helpers() -> void:
 
 	# Золотые рыбки за жемчуг.
 	var row2: HBoxContainer = _make_row()
+	_add_icon(row2, "res://icons/items/golden.png")
 	_row_texts(row2, "Золотая рыбка  (у тебя: %d из %d)" % [GameState.golden_helper_count, GameData.MAX_GOLDEN_HELPERS],
 		"Собирает втрое мощнее обычной и носит маленькую корону.",
 		"Оплата жемчугом из квестов")
@@ -247,6 +266,10 @@ func _fill_special() -> void:
 	]
 	for item: Dictionary in items:
 		var row: HBoxContainer = _make_row()
+		var bkind: String = String(item["kind"])
+		if bkind == "all":
+			bkind = "both"
+		_add_icon(row, "res://icons/items/boost_%s.png" % bkind)
 		_row_texts(row, String(item["name"]), String(item["desc"]), "Цена: %d жемчуга" % int(item["price"]))
 		var btn: Button = UiStyle.make_button("", Color(0.85, 0.55, 0.12, 0.95), 16)
 		row.add_child(btn)

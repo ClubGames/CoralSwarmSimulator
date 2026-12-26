@@ -39,6 +39,8 @@ var _help_panel: PanelContainer
 var _reset_btn: Button
 var _reset_armed: bool = false
 var _sound_btn: Button
+var _menu_panel: PanelContainer
+var _menu_open: bool = false
 
 var _joy_base: Panel
 var _joy_knob: Panel
@@ -87,7 +89,31 @@ func get_joy_vector() -> Vector2:
 
 
 func is_dialog_open() -> bool:
-	return _dialog_open
+	return _dialog_open or _menu_open
+
+
+func toggle_menu() -> void:
+	if _menu_open:
+		close_menu()
+	else:
+		_menu_open = true
+		if _menu_panel != null:
+			_menu_panel.visible = true
+		if _sound_btn != null:
+			_sound_btn.text = "Звук: вкл" if GameState.sound_on else "Звук: выкл"
+		Sound.play_click()
+
+
+func close_menu() -> void:
+	_menu_open = false
+	if _menu_panel != null:
+		_menu_panel.visible = false
+	if _help_panel != null:
+		_help_panel.visible = false
+
+
+func is_menu_open() -> bool:
+	return _menu_open
 
 
 func _build() -> void:
@@ -142,39 +168,52 @@ func _build() -> void:
 	_plankton_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bp_box.add_child(_plankton_label)
 
-	# --- Кнопки справа сверху ---
-	var buttons := VBoxContainer.new()
-	buttons.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	buttons.position = Vector2(-118, 10)
-	buttons.size = Vector2(108, 206)
-	buttons.add_theme_constant_override("separation", 6)
-	root.add_child(buttons)
-	var shop_btn: Button = UiStyle.make_button("Магазин", Color(0.85, 0.55, 0.12, 0.95), 17)
-	shop_btn.custom_minimum_size = Vector2(108, 38)
-	shop_btn.pressed.connect(func() -> void: shop_requested.emit())
-	buttons.add_child(shop_btn)
-	var quest_btn: Button = UiStyle.make_button("Квест", COL_ACCENT, 16)
-	quest_btn.custom_minimum_size = Vector2(108, 34)
-	quest_btn.pressed.connect(_toggle_quest_tracker)
-	buttons.add_child(quest_btn)
-	_sound_btn = UiStyle.make_button("Звук: вкл", COL_ACCENT, 16)
-	_sound_btn.custom_minimum_size = Vector2(108, 34)
+		# --- Меню паузы (Esc / P) вместо кнопок в углу экрана ---
+	_menu_panel = PanelContainer.new()
+	_menu_panel.add_theme_stylebox_override("panel", UiStyle.panel_style(Color(0.04, 0.15, 0.27, 0.97), Color(1, 0.9, 0.5, 0.65), 16))
+	_menu_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_menu_panel.position = Vector2(-160, -205)
+	_menu_panel.custom_minimum_size = Vector2(320, 410)
+	_menu_panel.size = Vector2(320, 410)
+	_menu_panel.visible = false
+	root.add_child(_menu_panel)
+	var m_box := VBoxContainer.new()
+	m_box.add_theme_constant_override("separation", 10)
+	_menu_panel.add_child(m_box)
+	var m_title: Label = UiStyle.make_label("Меню", 24, Color(1.0, 0.9, 0.5))
+	m_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	m_box.add_child(m_title)
+	var m_shop: Button = UiStyle.make_button("Магазин (Tab)", Color(0.85, 0.55, 0.12, 0.95), 18)
+	m_shop.custom_minimum_size = Vector2(0, 46)
+	m_shop.pressed.connect(func() -> void: close_menu(); shop_requested.emit())
+	m_box.add_child(m_shop)
+	var m_save: Button = UiStyle.make_button("Сохранить", COL_ACCENT, 18)
+	m_save.custom_minimum_size = Vector2(0, 46)
+	m_save.pressed.connect(func() -> void: save_requested.emit())
+	m_box.add_child(m_save)
+	var m_quest: Button = UiStyle.make_button("Трекер квеста: показать / скрыть", COL_ACCENT, 17)
+	m_quest.custom_minimum_size = Vector2(0, 46)
+	m_quest.pressed.connect(_toggle_quest_tracker)
+	m_box.add_child(m_quest)
+	_sound_btn = UiStyle.make_button("Звук: вкл", COL_ACCENT, 18)
+	_sound_btn.custom_minimum_size = Vector2(0, 46)
+	_sound_btn.text = "Звук: вкл" if GameState.sound_on else "Звук: выкл"
 	_sound_btn.pressed.connect(_toggle_sound)
-	buttons.add_child(_sound_btn)
-	var save_btn: Button = UiStyle.make_button("Сохранить", COL_ACCENT, 16)
-	save_btn.custom_minimum_size = Vector2(108, 34)
-	save_btn.pressed.connect(func() -> void: save_requested.emit())
-	buttons.add_child(save_btn)
-	var help_btn: Button = UiStyle.make_button("Помощь", COL_ACCENT, 16)
-	help_btn.custom_minimum_size = Vector2(108, 34)
-	help_btn.pressed.connect(func() -> void: _help_panel.visible = not _help_panel.visible)
-	buttons.add_child(help_btn)
+	m_box.add_child(_sound_btn)
+	var m_help: Button = UiStyle.make_button("Помощь", COL_ACCENT, 18)
+	m_help.custom_minimum_size = Vector2(0, 46)
+	m_help.pressed.connect(func() -> void: _help_panel.visible = true)
+	m_box.add_child(m_help)
+	var m_close: Button = UiStyle.make_button("Продолжить", Color(0.12, 0.6, 0.3, 0.95), 18)
+	m_close.custom_minimum_size = Vector2(0, 46)
+	m_close.pressed.connect(close_menu)
+	m_box.add_child(m_close)
 
-	# --- Трекер квеста под кнопками ---
+# --- Трекер квеста под кнопками ---
 	_quest_panel = PanelContainer.new()
 	_quest_panel.add_theme_stylebox_override("panel", UiStyle.panel_style(COL_PANEL))
 	_quest_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_quest_panel.position = Vector2(-268, 232)
+	_quest_panel.position = Vector2(-268, 10)
 	_quest_panel.custom_minimum_size = Vector2(258, 0)
 	_quest_panel.size = Vector2(258, 196)
 	root.add_child(_quest_panel)
@@ -270,6 +309,7 @@ func _build() -> void:
 	_joy_base.add_child(_joy_knob)
 
 	_no_focus(root)
+	_joy_base.visible = false
 	_build_help(root)
 
 
@@ -342,12 +382,12 @@ func _build_help(root: Control) -> void:
 	var title: Label = UiStyle.make_label("Как играть в Coral Swarm Simulator", 21, Color(1.0, 0.9, 0.5))
 	box.add_child(title)
 	var text: Label = UiStyle.make_label(
-		"Цель: собирай планктон с морских цветов, неси его в Жемчужный конвертер и превращай в ракушки.\n\n"
+		"Цель: собирай планктон с морских цветов, неси его в Ракушечный улей и превращай в ракушки.\n\n"
 		+ "Управление:\n"
 		+ "• WASD или стрелки — плыть. Shift — спринт.\n"
 		+ "• На телефоне — виртуальный джойстик слева внизу (наклони до упора для спринта).\n"
 		+ "• E (или кнопка справа внизу) — поговорить с NPC и открыть магазин у прилавка.\n"
-		+ "• Магазин также открывается кнопкой «Магазин» в любом месте.\n\n"
+		+ "• Магазин открывается клавишей Tab из любого места мира (стойки магазинов стоят в каждой зоне).\n• Esc — меню паузы: магазин, сохранение, звук, помощь.\n• Зажми Space или ЛКМ — инструмент работает, рыбки собирают вдвое быстрее.\n\n"
 		+ "Светящиеся рыбки сами собирают планктон, пока ты рядом с цветком. Чем больше рыбок и мощнее инструмент — тем быстрее сбор.\n"
 		+ "Выполняй квесты обитателей океана, открывай новые зоны за воротами и не дай медузам себя замедлить!",
 		15)
@@ -397,6 +437,8 @@ func _joy_center() -> Vector2:
 
 
 func _input(event: InputEvent) -> void:
+	if _joy_base != null and (event is InputEventScreenTouch or event is InputEventScreenDrag):
+		_joy_base.visible = true
 	if event is InputEventScreenTouch:
 		var t: InputEventScreenTouch = event
 		if t.pressed and _joy_touch_index == -1 and t.position.x < 260.0 and t.position.y > get_viewport().get_visible_rect().size.y - 260.0:

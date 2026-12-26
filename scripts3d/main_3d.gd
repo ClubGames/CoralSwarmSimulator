@@ -42,6 +42,7 @@ const WATER_COLORS: Array[Color] = [
 	Color(0.05, 0.2, 0.42),
 	Color(0.22, 0.24, 0.34),
 ]
+const FOG_DENS: Array[float] = [0.010, 0.011, 0.011, 0.015, 0.019]
 
 var player
 var hud
@@ -61,6 +62,7 @@ var _npc_nodes: Dictionary = {}
 var _shop_stands: Array = []
 var _ambient_fish: Array[Dictionary] = []
 var _nav_root: Node3D
+var _snow: CPUParticles3D
 var _current_zone: int = -1
 var _autosave_t: float = 0.0
 var _convert_buffer_shells: int = 0
@@ -80,6 +82,8 @@ func _ready() -> void:
 	start_pos.y = TerrainHeight.height(start_pos.x, start_pos.z)
 	_setup_environment()
 	_build_ground_and_decor()
+	_build_landmarks()
+	_build_atmosphere()
 	_build_light_rays()
 
 	# Игрок.
@@ -218,6 +222,13 @@ func _setup_environment() -> void:
 	_env.fog_enabled = true
 	_env.fog_light_color = WATER_COLORS[0].lightened(0.25)
 	_env.fog_density = 0.011
+	_env.glow_enabled = true
+	_env.glow_intensity = 0.9
+	_env.glow_strength = 1.15
+	_env.adjustment_enabled = true
+	_env.adjustment_brightness = 1.03
+	_env.adjustment_contrast = 1.07
+	_env.adjustment_saturation = 1.22
 	we.environment = _env
 	add_child(we)
 
@@ -253,7 +264,7 @@ func _build_ground_and_decor() -> void:
 		var zone: Dictionary = GameData.ZONES[z]
 		rng.seed = 5000 + z * 131
 		var decor_kind: String = String(zone["decor"])
-		for i: int in range(52):
+		for i: int in range(64):
 			var pos := Vector3(
 				ZONE_W3 * float(z) + rng.randf_range(6.0, ZONE_W3 - 6.0), 0,
 				rng.randf_range(-92.0, 92.0))
@@ -329,6 +340,15 @@ func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col:
 
 func _spawn_decor(pos: Vector3, kind: String, rng: RandomNumberGenerator) -> void:
 	pos = _ground_pos(pos)
+	if rng.randf() < 0.16:
+		match rng.randi_range(0, 2):
+			0:
+				_grass_tuft(pos, rng)
+			1:
+				_sponge(pos, rng)
+			_:
+				_pebbles(pos, rng)
+		return
 	var roll: int = rng.randi_range(0, 9)
 	match kind:
 		"kelp":
@@ -432,6 +452,33 @@ func _lava_pool(pos: Vector3, rng: RandomNumberGenerator) -> void:
 		MeshBuilder.mat(Color(1.0, 0.45, 0.12), 1.3))
 
 
+func _grass_tuft(pos: Vector3, rng: RandomNumberGenerator) -> void:
+	var greens: Array[Color] = [Color(0.16, 0.55, 0.28), Color(0.22, 0.65, 0.32), Color(0.12, 0.45, 0.3)]
+	for i: int in range(5):
+		var h: float = rng.randf_range(0.7, 1.4)
+		var off := Vector3(rng.randf_range(-0.45, 0.45), 0, rng.randf_range(-0.45, 0.45))
+		MeshBuilder.cone(self, pos + off + Vector3(0, h * 0.5, 0), 0.09, h, MeshBuilder.mat(greens[rng.randi_range(0, 2)]), Vector3(rng.randf_range(-14, 14), 0, rng.randf_range(-14, 14)))
+
+
+func _sponge(pos: Vector3, rng: RandomNumberGenerator) -> void:
+	var cols: Array[Color] = [Color(0.95, 0.75, 0.3), Color(0.75, 0.55, 0.95), Color(1.0, 0.55, 0.35)]
+	var col: Color = cols[rng.randi_range(0, 2)]
+	var tubes: int = rng.randi_range(2, 3)
+	for i: int in range(tubes):
+		var h: float = rng.randf_range(0.7, 1.3)
+		var off := Vector3(rng.randf_range(-0.5, 0.5), 0, rng.randf_range(-0.5, 0.5))
+		MeshBuilder.cyl(self, pos + off + Vector3(0, h * 0.5, 0), 0.3, 0.42, h, MeshBuilder.mat(col), Vector3(rng.randf_range(-8, 8), 0, rng.randf_range(-8, 8)))
+		MeshBuilder.cyl(self, pos + off + Vector3(0, h + 0.02, 0), 0.2, 0.2, 0.06, MeshBuilder.mat(col.darkened(0.45)))
+
+
+func _pebbles(pos: Vector3, rng: RandomNumberGenerator) -> void:
+	var cols: Array[Color] = [Color(0.5, 0.48, 0.45), Color(0.42, 0.42, 0.44), Color(0.58, 0.54, 0.48)]
+	for i: int in range(3):
+		var r: float = rng.randf_range(0.25, 0.55)
+		var off := Vector3(rng.randf_range(-0.7, 0.7), r * 0.4, rng.randf_range(-0.7, 0.7))
+		MeshBuilder.sphere(self, pos + off, r, MeshBuilder.mat(cols[rng.randi_range(0, 2)]), Vector3(1.2, 0.6, 1.0), Vector3(0, rng.randf_range(0, 360), 0))
+
+
 func _build_light_rays() -> void:
 	var rays := Node3D.new()
 	add_child(rays)
@@ -439,6 +486,278 @@ func _build_light_rays() -> void:
 	while x < WORLD_X3:
 		MeshBuilder.box(rays, Vector3(x, 26.0, -30.0 + fmod(x * 0.7, 60.0)), Vector3(5.0, 55.0, 0.15), MeshBuilder.ray_mat(), Vector3(0, 20, 16))
 		x += 85.0
+
+
+func _bubble_emitter(parent: Node3D, pos: Vector3, amount: int, lifetime: float, vel: float) -> void:
+	var p := CPUParticles3D.new()
+	p.amount = amount
+	p.lifetime = lifetime
+	p.direction = Vector3(0, 1, 0)
+	p.spread = 14.0
+	p.gravity = Vector3(0, 1.4, 0)
+	p.initial_velocity_min = vel * 0.7
+	p.initial_velocity_max = vel * 1.15
+	p.scale_amount_min = 0.7
+	p.scale_amount_max = 1.4
+	p.color = Color(0.85, 0.95, 1.0, 0.7)
+	var bm := SphereMesh.new()
+	bm.radius = 0.1
+	bm.height = 0.2
+	bm.radial_segments = 8
+	bm.rings = 6
+	bm.material = MeshBuilder.mat(Color(0.85, 0.95, 1.0, 0.5))
+	p.mesh = bm
+	p.position = pos
+	parent.add_child(p)
+
+
+func _volcano(pos: Vector3) -> void:
+	var root := Node3D.new()
+	root.position = _ground_pos(pos)
+	add_child(root)
+	var rock := MeshBuilder.mat(Color(0.17, 0.15, 0.14))
+	var rock2 := MeshBuilder.mat(Color(0.23, 0.19, 0.17))
+	MeshBuilder.cone(root, Vector3(0, 7.0, 0), 13.0, 14.0, rock)
+	MeshBuilder.cone(root, Vector3(3.5, 5.0, 2.5), 8.0, 10.0, rock2)
+	MeshBuilder.cyl(root, Vector3(0, 13.6, 0), 3.4, 4.0, 1.6, rock2)
+	MeshBuilder.cyl(root, Vector3(0, 14.2, 0), 2.7, 2.7, 0.5, MeshBuilder.mat(Color(1.0, 0.42, 0.08), 1.8))
+	MeshBuilder.box(root, Vector3(-4.5, 6.5, 5.5), Vector3(1.1, 0.5, 9.0), MeshBuilder.mat(Color(1.0, 0.5, 0.12), 1.4), Vector3(38, 30, 0))
+	for i: int in range(5):
+		var a: float = TAU * float(i) / 5.0 + 0.4
+		MeshBuilder.sphere(root, Vector3(cos(a) * 12.0, 1.0, sin(a) * 12.0), randf_range(1.2, 2.2), MeshBuilder.mat(Color(0.35, 0.12, 0.08), 0.5))
+	_bubble_emitter(root, Vector3(0, 14.6, 0), 26, 3.0, 2.2)
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.5, 0.2)
+	light.light_energy = 1.6
+	light.omni_range = 36.0
+	light.position = Vector3(0, 13.5, 0)
+	root.add_child(light)
+
+
+func _shipwreck(pos: Vector3) -> void:
+	var root := Node3D.new()
+	root.position = _ground_pos(pos)
+	root.rotation.y = 0.7
+	add_child(root)
+	var wood := MeshBuilder.mat(Color(0.4, 0.27, 0.15))
+	var wood_dark := MeshBuilder.mat(Color(0.3, 0.2, 0.11))
+	MeshBuilder.box(root, Vector3(0, 1.5, 0), Vector3(9.0, 2.4, 3.4), wood, Vector3(0, 0, 7))
+	MeshBuilder.box(root, Vector3(0, 2.9, 0), Vector3(8.2, 0.35, 2.9), wood_dark, Vector3(0, 0, 7))
+	MeshBuilder.cone(root, Vector3(5.2, 1.8, 0), 1.7, 3.4, wood, Vector3(0, 0, -90))
+	MeshBuilder.cyl(root, Vector3(0.8, 5.2, 0), 0.16, 0.22, 6.5, wood_dark, Vector3(0, 0, 14))
+	MeshBuilder.cyl(root, Vector3(1.5, 6.9, 0), 0.09, 0.09, 4.6, wood_dark, Vector3(90, 0, 0))
+	MeshBuilder.box(root, Vector3(1.5, 5.2, 0.35), Vector3(3.6, 3.2, 0.08), MeshBuilder.mat(Color(0.92, 0.87, 0.72)), Vector3(4, 4, 6))
+	MeshBuilder.box(root, Vector3(1.2, 3.4, 0.5), Vector3(2.2, 1.6, 0.08), MeshBuilder.mat(Color(0.8, 0.74, 0.6)), Vector3(-8, -6, -14))
+	for i: int in range(2):
+		MeshBuilder.cyl(root, Vector3(-2.8 + float(i) * 1.1, 1.0, 2.6), 0.55, 0.62, 1.1, wood_dark)
+	var anchor := Node3D.new()
+	anchor.position = Vector3(3.4, 1.2, 2.2)
+	anchor.rotation_degrees = Vector3(0, 30, 0)
+	root.add_child(anchor)
+	var iron := MeshBuilder.mat(Color(0.3, 0.32, 0.36))
+	MeshBuilder.cyl(anchor, Vector3.ZERO, 0.09, 0.09, 2.2, iron)
+	MeshBuilder.box(anchor, Vector3(0, 0.85, 0), Vector3(1.5, 0.16, 0.16), iron)
+	MeshBuilder.box(anchor, Vector3(-0.65, -0.95, 0), Vector3(0.5, 0.5, 0.14), iron, Vector3(0, 0, 35))
+	MeshBuilder.box(anchor, Vector3(0.65, -0.95, 0), Vector3(0.5, 0.5, 0.14), iron, Vector3(0, 0, -35))
+	for j: int in range(4):
+		MeshBuilder.box(root, Vector3(-4.0 + float(j) * 2.6, 0.4, 3.4 + float(j % 2)), Vector3(2.2, 0.18, 0.7), wood_dark, Vector3(0, float(j) * 37.0, 4))
+
+
+func _castle(pos: Vector3) -> void:
+	var root := Node3D.new()
+	root.position = _ground_pos(pos)
+	root.rotation.y = -0.5
+	add_child(root)
+	var stone := MeshBuilder.mat(Color(0.62, 0.58, 0.55))
+	var stone_d := MeshBuilder.mat(Color(0.48, 0.45, 0.44))
+	var roof := MeshBuilder.mat(Color(0.95, 0.5, 0.62))
+	MeshBuilder.cyl(root, Vector3(0, 1.2, 0), 4.2, 4.8, 2.4, stone_d)
+	MeshBuilder.cyl(root, Vector3(0, 4.6, -1.2), 2.1, 2.4, 5.4, stone)
+	MeshBuilder.cone(root, Vector3(0, 8.3, -1.2), 2.7, 2.4, roof)
+	for sx: float in [-2.9, 2.9]:
+		for sz2: float in [-2.4, 2.4]:
+			MeshBuilder.cyl(root, Vector3(sx, 2.6, sz2), 1.05, 1.2, 4.4, stone)
+			MeshBuilder.cone(root, Vector3(sx, 5.6, sz2), 1.55, 2.0, roof)
+	MeshBuilder.box(root, Vector3(0, 1.6, 4.35), Vector3(1.8, 3.0, 0.4), MeshBuilder.mat(Color(0.16, 0.13, 0.2)))
+	MeshBuilder.sphere(root, Vector3(0, 3.3, 4.4), 0.95, MeshBuilder.mat(Color(0.16, 0.13, 0.2)))
+	MeshBuilder.cyl(root, Vector3(0, 10.0, -1.2), 0.06, 0.06, 1.8, stone_d)
+	MeshBuilder.box(root, Vector3(0.55, 10.5, -1.2), Vector3(1.1, 0.65, 0.06), MeshBuilder.mat(Color(1.0, 0.55, 0.2), 0.6))
+	for i: int in range(3):
+		MeshBuilder.sphere(root, Vector3(-3.4 + float(i) * 3.4, 0.7, 4.6), 0.7, MeshBuilder.mat(Color(1.0, 0.8, 0.3), 0.5))
+
+
+func _ruins(pos: Vector3) -> void:
+	var root := Node3D.new()
+	root.position = _ground_pos(pos)
+	root.rotation.y = 0.4
+	add_child(root)
+	var stone := MeshBuilder.mat(Color(0.55, 0.56, 0.58))
+	var stone_d := MeshBuilder.mat(Color(0.42, 0.44, 0.46))
+	var spots: Array[Vector3] = [Vector3(-3, 0, -2.5), Vector3(3, 0, -2.5), Vector3(-3, 0, 2.5), Vector3(3, 0, 2.5)]
+	var heights: Array[float] = [5.2, 2.3, 5.2, 3.4]
+	for i: int in range(4):
+		var sp: Vector3 = spots[i]
+		var hh: float = heights[i]
+		MeshBuilder.cyl(root, sp + Vector3(0, hh * 0.5 + 0.3, 0), 0.55, 0.65, hh, stone)
+		MeshBuilder.box(root, sp + Vector3(0, 0.2, 0), Vector3(1.5, 0.4, 1.5), stone_d)
+		if hh > 5.0:
+			MeshBuilder.box(root, sp + Vector3(0, hh + 0.75, 0), Vector3(1.5, 0.45, 1.5), stone_d)
+	MeshBuilder.box(root, Vector3(0, 6.15, -2.5), Vector3(7.6, 0.6, 1.3), stone, Vector3(0, 0, 3))
+	MeshBuilder.cyl(root, Vector3(0.5, 0.62, 1.2), 0.55, 0.55, 4.4, stone, Vector3(0, 20, 90))
+	for j: int in range(4):
+		MeshBuilder.sphere(root, Vector3(-4.5 + float(j) * 3.0, 0.5, 4.2 - float(j % 2)), randf_range(0.5, 0.9), stone_d)
+
+
+func _giant_clam(pos: Vector3) -> void:
+	var root := Node3D.new()
+	root.position = _ground_pos(pos)
+	root.rotation.y = 0.9
+	add_child(root)
+	var shell := MeshBuilder.mat(Color(0.95, 0.72, 0.62))
+	var shell_in := MeshBuilder.mat(Color(1.0, 0.88, 0.85), 0.4)
+	MeshBuilder.sphere(root, Vector3(0, 0.7, 0), 2.3, shell, Vector3(1.15, 0.55, 1.0))
+	MeshBuilder.sphere(root, Vector3(0, 1.15, 0), 2.0, shell_in, Vector3(1.05, 0.4, 0.9))
+	var top := Node3D.new()
+	top.position = Vector3(0, 1.5, -2.0)
+	top.rotation.x = deg_to_rad(-52.0)
+	root.add_child(top)
+	MeshBuilder.sphere(top, Vector3(0, 0.4, 2.0), 2.3, shell, Vector3(1.15, 0.55, 1.0))
+	MeshBuilder.sphere(root, Vector3(0, 1.7, 0), 0.85, MeshBuilder.mat(Color(1.0, 0.97, 0.92), 0.8))
+	for i: int in range(5):
+		var a: float = -0.9 + float(i) * 0.45
+		MeshBuilder.cone(root, Vector3(sin(a) * 2.5, 1.1, cos(a) * 2.1), 0.22, 0.6, shell_in, Vector3(rad_to_deg(-a * 0.6), 0, rad_to_deg(a * 0.6)))
+
+
+func _kelp_giant(pos: Vector3, rng: RandomNumberGenerator) -> void:
+	var root := Node3D.new()
+	root.position = _ground_pos(pos)
+	root.rotation_degrees = Vector3(rng.randf_range(-4, 4), rng.randf_range(0, 360), rng.randf_range(-4, 4))
+	add_child(root)
+	var trunk := MeshBuilder.mat(Color(0.14, 0.42, 0.22))
+	var leaf := MeshBuilder.mat(Color(0.2, 0.58, 0.3))
+	var h: float = rng.randf_range(11.0, 15.0)
+	MeshBuilder.cyl(root, Vector3(0, h * 0.5, 0), 0.22, 0.4, h, trunk)
+	for i: int in range(4):
+		var a: float = TAU * float(i) / 4.0 + rng.randf_range(0, 1)
+		var off := Vector3(cos(a) * rng.randf_range(1.2, 2.4), h + rng.randf_range(-0.8, 1.2), sin(a) * rng.randf_range(1.2, 2.4))
+		MeshBuilder.sphere(root, off, rng.randf_range(1.6, 2.6), leaf, Vector3(1.3, 0.45, 1.3))
+		MeshBuilder.cyl(root, off + Vector3(cos(a) * 0.8, -1.6, sin(a) * 0.8), 0.05, 0.12, 3.2, leaf, Vector3(rad_to_deg(sin(a) * 0.3), 0, rad_to_deg(-cos(a) * 0.3)))
+
+
+func _gate_pillars(x: float) -> void:
+	var rock := MeshBuilder.mat(Color(0.45, 0.47, 0.5))
+	var coral := MeshBuilder.mat(Color(1.0, 0.55, 0.6))
+	for sz: float in [-17.0, 17.0]:
+		var base := _ground_pos(Vector3(x, 0, sz))
+		MeshBuilder.sphere(self, base + Vector3(0, 1.2, 0), 1.7, rock, Vector3(1.0, 1.1, 1.0))
+		MeshBuilder.sphere(self, base + Vector3(0, 3.1, 0), 1.35, rock, Vector3(1.0, 1.15, 1.0))
+		MeshBuilder.sphere(self, base + Vector3(0, 4.9, 0), 1.05, rock)
+		MeshBuilder.cone(self, base + Vector3(0, 6.4, 0), 0.8, 1.8, coral)
+
+
+func _chest(pos: Vector3, yaw: float) -> void:
+	var root := Node3D.new()
+	root.position = _ground_pos(pos)
+	root.rotation.y = yaw
+	add_child(root)
+	var wood := MeshBuilder.mat(Color(0.45, 0.3, 0.16))
+	var iron := MeshBuilder.mat(Color(0.25, 0.27, 0.32))
+	MeshBuilder.box(root, Vector3(0, 0.45, 0), Vector3(1.7, 0.9, 1.05), wood)
+	MeshBuilder.box(root, Vector3(0, 0.98, 0.42), Vector3(1.7, 0.5, 0.12), wood, Vector3(-38, 0, 0))
+	for bx: float in [-0.55, 0.55]:
+		MeshBuilder.box(root, Vector3(bx, 0.48, 0), Vector3(0.16, 0.95, 1.09), iron)
+	MeshBuilder.sphere(root, Vector3(0, 0.95, 0), 0.5, MeshBuilder.mat(Color(1.0, 0.8, 0.3), 0.9), Vector3(1.5, 0.45, 0.85))
+	MeshBuilder.box(root, Vector3(0, 0.72, 0.56), Vector3(0.3, 0.36, 0.1), MeshBuilder.mat(Color(1.0, 0.8, 0.3), 0.9))
+
+
+func _build_landmarks() -> void:
+	for vp: Vector3 in TerrainHeight.VOLCANOES:
+		_volcano(vp)
+	_shipwreck(Vector3(335, 0, -52))
+	_castle(Vector3(555, 0, 48))
+	_ruins(Vector3(770, 0, -45))
+	_giant_clam(Vector3(120, 0, 58))
+	_chest(Vector3(565, 0, -35), 0.5)
+	_chest(Vector3(795, 0, 38), -0.8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 60606
+	for i: int in range(7):
+		_kelp_giant(Vector3(rng.randf_range(255.0, 425.0), 0, rng.randf_range(-62.0, 62.0)), rng)
+	for gx: float in TerrainHeight.GATE_XS:
+		_gate_pillars(gx)
+
+
+func _make_school(center: Vector3, rng: RandomNumberGenerator) -> void:
+	var colors: Array[Color] = [Color(1.0, 0.65, 0.3), Color(0.5, 0.9, 1.0), Color(1.0, 0.85, 0.4), Color(0.6, 0.95, 0.75)]
+	var speed: float = rng.randf_range(0.45, 0.65)
+	for i: int in range(10):
+		var fish := Node3D.new()
+		add_child(fish)
+		var col: Color = colors[rng.randi_range(0, colors.size() - 1)]
+		var m := MeshBuilder.mat(col, 0.35)
+		MeshBuilder.sphere(fish, Vector3.ZERO, 0.26, m, Vector3(0.8, 0.75, 1.35))
+		MeshBuilder.box(fish, Vector3(0, 0, 0.38), Vector3(0.05, 0.4, 0.3), m)
+		_ambient_fish.append({
+			"node": fish,
+			"cx": center.x,
+			"cz": center.z,
+			"r": rng.randf_range(7.0, 11.0),
+			"speed": speed,
+			"phase": TAU * float(i) / 10.0,
+			"y": rng.randf_range(2.5, 5.5),
+		})
+
+
+func _build_atmosphere() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 424242
+	var caustic_mat := StandardMaterial3D.new()
+	caustic_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	caustic_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	caustic_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	caustic_mat.albedo_color = Color(0.5, 0.95, 1.0, 0.14)
+	for i: int in range(90):
+		var cp := Vector3(rng.randf_range(8.0, WORLD_X3 - 8.0), 0, rng.randf_range(-82.0, 82.0))
+		cp.y = TerrainHeight.height(cp.x, cp.z) + 0.07
+		var patch := MeshBuilder.cyl(self, cp, rng.randf_range(2.0, 5.0), rng.randf_range(2.0, 5.0), 0.05, caustic_mat, Vector3(0, rng.randf_range(0, 360), 0))
+		patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for vp2: Vector3 in [Vector3(150, 0, -30), Vector3(385, 0, 48), Vector3(612, 0, -52), Vector3(838, 0, 34), Vector3(1005, 0, -18)]:
+		var gp := _ground_pos(vp2)
+		for k: int in range(3):
+			var a2: float = TAU * float(k) / 3.0
+			MeshBuilder.sphere(self, gp + Vector3(cos(a2) * 1.4, 0.5, sin(a2) * 1.4), 0.7, MeshBuilder.mat(Color(0.4, 0.38, 0.36)))
+		_bubble_emitter(self, gp + Vector3(0, 0.6, 0), 24, 3.6, 1.9)
+	var far_mat := MeshBuilder.mat(Color(0.1, 0.22, 0.33))
+	var fx: float = -10.0
+	while fx < WORLD_X3 + 30.0:
+		for side_sign: float in [-1.0, 1.0]:
+			var fz: float = side_sign * rng.randf_range(135.0, 180.0)
+			var spire := MeshBuilder.cone(self, Vector3(fx, rng.randf_range(6.0, 12.0), fz), rng.randf_range(10.0, 20.0), rng.randf_range(24.0, 44.0), far_mat)
+			spire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fx += rng.randf_range(75.0, 110.0)
+	_make_school(Vector3(350, 0, 18), rng)
+	_make_school(Vector3(815, 0, -8), rng)
+	_snow = CPUParticles3D.new()
+	_snow.amount = 140
+	_snow.lifetime = 9.0
+	_snow.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_snow.emission_box_extents = Vector3(18, 8, 18)
+	_snow.direction = Vector3(0, -1, 0)
+	_snow.spread = 20.0
+	_snow.gravity = Vector3(0, -0.25, 0)
+	_snow.initial_velocity_min = 0.15
+	_snow.initial_velocity_max = 0.5
+	_snow.scale_amount_min = 0.6
+	_snow.scale_amount_max = 1.3
+	_snow.color = Color(0.9, 0.97, 1.0, 0.75)
+	var snow_mesh := SphereMesh.new()
+	snow_mesh.radius = 0.045
+	snow_mesh.height = 0.09
+	snow_mesh.radial_segments = 6
+	snow_mesh.rings = 4
+	snow_mesh.material = MeshBuilder.mat(Color(0.9, 0.97, 1.0, 0.8))
+	_snow.mesh = snow_mesh
+	add_child(_snow)
 
 
 func _spawn_ambient_fish(zone: int, rng: RandomNumberGenerator) -> void:
@@ -677,8 +996,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			if k.physical_keycode == KEY_ESCAPE:
 				if shop_ui.is_open():
 					shop_ui.close_shop()
+				elif hud.has_method("is_menu_open") and hud.is_menu_open():
+					hud.close_menu()
 				elif hud.is_dialog_open():
 					hud.hide_dialog()
+				elif hud.has_method("toggle_menu"):
+					hud.toggle_menu()
+			elif k.physical_keycode == KEY_P:
+				if not shop_ui.is_open() and hud.has_method("toggle_menu"):
+					hud.toggle_menu()
 			elif k.physical_keycode == KEY_E or k.physical_keycode == KEY_F or k.physical_keycode == KEY_ENTER:
 				if hud.is_dialog_open():
 					_on_dialog_action()
@@ -755,6 +1081,8 @@ func _process(delta: float) -> void:
 		_rig.rotation.y = _cam_yaw
 		_pitch.rotation.x = _cam_pitch
 		_camera.position.z = lerpf(_camera.position.z, _cam_dist, clampf(delta * 8.0, 0.0, 1.0))
+	if _snow != null and player != null:
+		_snow.global_position = player.global_position + Vector3(0, 4.0, 0)
 
 	# Смена зоны: баннер и цвет воды.
 	if player != null:
@@ -766,6 +1094,7 @@ func _process(delta: float) -> void:
 			var water_target: Color = WATER_COLORS[z]
 			_env.background_color = _env.background_color.lerp(water_target, clampf(delta * 0.8, 0.0, 1.0))
 			_env.fog_light_color = _env.fog_light_color.lerp(water_target.lightened(0.3), clampf(delta * 0.8, 0.0, 1.0))
+			_env.fog_density = lerpf(_env.fog_density, FOG_DENS[z], clampf(delta * 0.8, 0.0, 1.0))
 
 	# Декоративные рыбки.
 	for fish_data: Dictionary in _ambient_fish:
