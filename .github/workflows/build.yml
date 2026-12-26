@@ -57,7 +57,7 @@ jobs:
             tail -n 120 "$RUNNER_TEMP/export-windows.log" 2>/dev/null || echo "(нет лога)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          MSG="$(tail -n 45 "$RUNNER_TEMP/export-windows.log" 2>/dev/null | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          MSG="$(awk '/Godot Engine v/{f=1} f' "$RUNNER_TEMP/export-windows.log" 2>/dev/null | tail -n 40 | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           echo "::error title=Export log (Windows)::${MSG}"
 
       - uses: actions/upload-artifact@v4
@@ -167,7 +167,7 @@ jobs:
             tail -n 160 "$RUNNER_TEMP/export-android.log" 2>/dev/null || echo "(нет лога)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          MSG="$(tail -n 170 "$RUNNER_TEMP/export-android.log" 2>/dev/null | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          MSG="$(awk '/Godot Engine v/{f=1} f' "$RUNNER_TEMP/export-android.log" 2>/dev/null | tail -n 55 | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           echo "::error title=Export log (Android)::${MSG}"
 
       - uses: actions/upload-artifact@v4
