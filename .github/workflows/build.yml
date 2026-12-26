@@ -42,8 +42,26 @@ jobs:
         shell: bash
         run: |
           mkdir -p builds
-          "$GODOT_BIN" --headless --path . --export-release "Windows Desktop" "builds/CoralSwarmSimulator-Windows-x86_64.exe"
+          "$GODOT_BIN" --headless --path . --export-release "Windows Desktop" "builds/CoralSwarmSimulator-Windows-x86_64.exe" 2>&1 | tee "$RUNNER_TEMP/export-windows.log"
           ls -lh builds
+
+      - name: Show export log in summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Export log (Windows)"
+            echo '```'
+            tail -n 120 "$RUNNER_TEMP/export-windows.log" 2>/dev/null || echo "(нет лога)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: export-log-windows
+          path: ${{ runner.temp }}/export-windows.log
+          retention-days: 7
 
       - uses: actions/upload-artifact@v4
         with:
@@ -96,8 +114,25 @@ jobs:
       - name: Export Android APK (debug-signed)
         run: |
           mkdir -p builds
-          "$GODOT_BIN" --headless --path . --export-debug "Android" "builds/CoralSwarmSimulator-Android.apk"
+          "$GODOT_BIN" --headless --path . --export-debug "Android" "builds/CoralSwarmSimulator-Android.apk" 2>&1 | tee "$RUNNER_TEMP/export-android.log"
           ls -lh builds
+
+      - name: Show export log in summary
+        if: always()
+        run: |
+          {
+            echo "## Export log (Android)"
+            echo '```'
+            tail -n 160 "$RUNNER_TEMP/export-android.log" 2>/dev/null || echo "(нет лога)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: export-log-android
+          path: ${{ runner.temp }}/export-android.log
+          retention-days: 7
 
       - uses: actions/upload-artifact@v4
         with:

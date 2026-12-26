@@ -28,6 +28,9 @@ def log(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
 
 VERSION = os.environ.get("GODOT_VERSION", "4.3-stable")
+# Godot ищет шаблоны в папке "<короткая версия>.stable" (4.3.stable),
+# а настройки редактора — в файле "editor_settings-4.3.tres".
+SHORT_VERSION = VERSION.split("-")[0]
 BASE_URL = "https://github.com/godotengine/godot/releases/download/{v}"
 
 
@@ -43,14 +46,14 @@ def templates_dir() -> str:
     system = platform.system()
     if system == "Windows":
         base = os.environ.get("APPDATA", os.path.expanduser("~"))
-        path = os.path.join(base, "Godot", "export_templates", f"{VERSION}.stable")
+        path = os.path.join(base, "Godot", "export_templates", f"{SHORT_VERSION}.stable")
     elif system == "Darwin":
         path = os.path.expanduser(
-            f"~/Library/Application Support/Godot/export_templates/{VERSION}.stable"
+            f"~/Library/Application Support/Godot/export_templates/{SHORT_VERSION}.stable"
         )
     else:
         path = os.path.expanduser(
-            f"~/.local/share/godot/export_templates/{VERSION}.stable"
+            f"~/.local/share/godot/export_templates/{SHORT_VERSION}.stable"
         )
     return path
 
@@ -59,12 +62,12 @@ def editor_settings_path() -> str:
     system = platform.system()
     if system == "Windows":
         base = os.environ.get("APPDATA", os.path.expanduser("~"))
-        return os.path.join(base, "Godot", f"editor_settings-{VERSION}.tres")
+        return os.path.join(base, "Godot", f"editor_settings-{SHORT_VERSION}.tres")
     if system == "Darwin":
         return os.path.expanduser(
-            f"~/Library/Application Support/Godot/editor_settings-{VERSION}.tres"
+            f"~/Library/Application Support/Godot/editor_settings-{SHORT_VERSION}.tres"
         )
-    return os.path.expanduser(f"~/.config/godot/editor_settings-{VERSION}.tres")
+    return os.path.expanduser(f"~/.config/godot/editor_settings-{SHORT_VERSION}.tres")
 
 
 def install_godot(workdir: str) -> str:
