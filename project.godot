@@ -14,7 +14,7 @@ config/name="Coral Swarm Simulator"
 config/description="Подводный аналог Bee Swarm Simulator на Godot 4: собирай планктон с морских цветов, превращай его в ракушки, выполняй квесты обитателей океана и открывай новые зоны."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
-config/icon="res://icon.svg"
+config/icon="res://icon.png"
 
 [autoload]
 

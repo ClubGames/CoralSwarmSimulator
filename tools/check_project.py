@@ -50,7 +50,8 @@ def main() -> int:
               f"автолоад {auto} существует")
 
     # --- preload-пути в скриптах ---
-    for script in sorted((ROOT / "scripts").glob("*.gd")):
+    all_scripts = sorted((ROOT / "scripts").glob("*.gd")) + sorted((ROOT / "scripts3d").glob("*.gd"))
+    for script in all_scripts:
         text = script.read_text(encoding="utf-8")
         for m in re.finditer(r'preload\("(res://[^"]+)"\)', text):
             target = ROOT / m.group(1).removeprefix("res://")

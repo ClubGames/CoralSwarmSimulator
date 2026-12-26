@@ -46,8 +46,9 @@ jobs:
         run: |
           set -o pipefail
           "$GODOT_BIN" --headless --path . --quit-after 180 2>&1 | tee "$RUNNER_TEMP/smoke.log"
-          if grep -E "SCRIPT ERROR|Parse Error|Failed loading resource|Invalid call" "$RUNNER_TEMP/smoke.log"; then
-            echo "::error::Smoke test found script errors (see log above)"
+          MSG="$(grep -A6 -E "SCRIPT ERROR|Parse Error|Failed loading resource|ERROR:" "$RUNNER_TEMP/smoke.log" | head -n 45 | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          if [ -n "$MSG" ]; then
+            echo "::error title=Smoke test::${MSG}"
             exit 1
           fi
 

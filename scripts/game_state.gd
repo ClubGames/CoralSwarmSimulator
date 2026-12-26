@@ -69,6 +69,11 @@ func collect_radius() -> float:
 	return 300.0 + float(tool_tier) * 18.0
 
 
+## Радиус сбора в 3D-мире (метры): рыбки собирают цветы вокруг дайвера.
+func collect_radius_3d() -> float:
+	return 9.0 + float(tool_tier) * 0.7
+
+
 func plankton_total() -> int:
 	var s: int = 0
 	for t: String in GameData.PLANKTON_TYPES:
@@ -372,7 +377,7 @@ func _quest_sync_static() -> void:
 
 # -------------------------------- Сохранение ---------------------------------
 
-func save_game(player_pos: Vector2) -> void:
+func save_game(player_pos: Variant) -> void:
 	var data: Dictionary = {
 		"version": 1,
 		"shells": shells,
@@ -396,6 +401,8 @@ func save_game(player_pos: Vector2) -> void:
 		"quest_progress": quest_progress,
 		"pos": [player_pos.x, player_pos.y],
 	}
+	if player_pos is Vector3:
+		data["pos3d"] = [player_pos.x, player_pos.y, player_pos.z]
 	if has_active_quest():
 		data["quest_data"] = quest_data.duplicate()
 	var f: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -443,6 +450,9 @@ func load_game() -> Variant:
 	quest_progress = float(d.get("quest_progress", 0.0))
 	if d.has("quest_data") and quest_npc != "":
 		quest_data = (d.get("quest_data") as Dictionary).duplicate()
+	var pos3d: Array = d.get("pos3d", [])
+	if pos3d.size() == 3:
+		return Vector3(float(pos3d[0]), float(pos3d[1]), float(pos3d[2]))
 	var pos: Array = d.get("pos", [])
 	if pos.size() == 2:
 		return Vector2(float(pos[0]), float(pos[1]))
