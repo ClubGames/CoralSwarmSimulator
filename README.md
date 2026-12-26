@@ -60,8 +60,8 @@
 собирает на официальных раннерах GitHub:
 
 - **Windows**: `CoralSwarmSimulator-Windows-x86_64.exe` (Godot 4.3, x86_64, PCK встроен в exe);
-- **Android**: `CoralSwarmSimulator-Android.apk` (Gradle-сборка, arm64/armv7/x86/x86_64,
-  подписан debug-ключом — APK сразу ставится на устройство).
+- **Android**: `CoralSwarmSimulator-Android.apk` (arm64/armv7/x86/x86_64, подписан debug-ключом —
+  APK сразу ставится на устройство).
 
 Готовые файлы лежат в артефактах прогона (Actions → прогон → Artifacts).
 При пуше тега вида `v1.0.0` дополнительно создаётся GitHub Release с обоими файлами.

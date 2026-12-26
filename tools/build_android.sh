@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Сборка Android-версии Coral Swarm Simulator (Godot 4.3, Gradle-сборка).
+# Сборка Android-версии Coral Swarm Simulator (Godot 4.3).
 # Требования: JDK 17, Android SDK (platforms;android-34, build-tools;34.0.0),
 # переменные ANDROID_SDK_ROOT (или ANDROID_HOME) и GODOT_BIN (или godot в PATH).
 set -euo pipefail
