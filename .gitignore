@@ -1,0 +1,20 @@
+# Godot
+.godot/
+*.translation
+export.cfg
+
+# Сборки
+builds/
+*.apk
+*.aab
+*.exe
+*.pck
+android/
+!android/.gitkeep
+
+# Прочее
+.DS_Store
+*.tmp
+__pycache__/
+.mypy_cache/
+.pytest_cache/

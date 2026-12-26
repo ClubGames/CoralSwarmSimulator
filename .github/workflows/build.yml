@@ -1,0 +1,111 @@
+name: Build Coral Swarm Simulator
+
+# Сборки Windows и Android на официальных раннерах GitHub.
+# Срабатывает при пуше в любую ветку, pull request и вручную.
+# При пуше тега v* дополнительно создаётся GitHub Release с файлами.
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: "4.3-stable"
+
+jobs:
+  windows:
+    name: Windows (.exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Godot + export templates
+        id: godot
+        shell: bash
+        run: |
+          GODOT_BIN="$(python tools/setup_godot.py --workdir "$RUNNER_TEMP/godot")"
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+          "$GODOT_BIN" --version
+
+      - name: Import project
+        shell: bash
+        run: '"$GODOT_BIN" --headless --path . --import'
+
+      - name: Export Windows Desktop
+        shell: bash
+        run: |
+          mkdir -p builds
+          "$GODOT_BIN" --headless --path . --export-release "Windows Desktop" "builds/CoralSwarmSimulator-Windows-x86_64.exe"
+          ls -lh builds
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CoralSwarm-Windows
+          path: builds/CoralSwarmSimulator-Windows-x86_64.exe
+          retention-days: 30
+
+  android:
+    name: Android (.apk)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Create debug keystore
+        run: |
+          mkdir -p "$HOME/.android"
+          keytool -genkeypair -v \
+            -keystore "$HOME/.android/debug.keystore" \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass android -keypass android \
+            -dname "CN=Android Debug,O=ClubGames,C=US"
+
+      - name: Download Godot + export templates + editor settings
+        run: |
+          GODOT_BIN="$(python3 tools/setup_godot.py --workdir "$RUNNER_TEMP/godot" --sdk-path "$ANDROID_SDK_ROOT" --keystore "$HOME/.android/debug.keystore")"
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+          "$GODOT_BIN" --version
+
+      - name: Import project
+        run: '"$GODOT_BIN" --headless --path . --import'
+
+      - name: Export Android APK (debug-signed)
+        run: |
+          mkdir -p builds
+          "$GODOT_BIN" --headless --path . --export-debug "Android" "builds/CoralSwarmSimulator-Android.apk"
+          ls -lh builds
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CoralSwarm-Android
+          path: builds/CoralSwarmSimulator-Android.apk
+          retention-days: 30
+
+  release:
+    name: GitHub Release (по тегу)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*/CoralSwarm*
+          generate_release_notes: true
