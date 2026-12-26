@@ -109,6 +109,7 @@ func _leg(parent: Node, side: float, mat: Material, dark: Material) -> Array:
 func _build_diver() -> void:
 	var teal := MeshBuilder.mat(Color(0.08, 0.56, 0.64))
 	var teal_dark := MeshBuilder.mat(Color(0.06, 0.42, 0.5))
+	var teal_darker := MeshBuilder.mat(Color(0.05, 0.36, 0.43))
 	var skin := MeshBuilder.mat(Color(0.98, 0.78, 0.58))
 	var orange := MeshBuilder.mat(Color(1.0, 0.5, 0.15))
 	var silver := MeshBuilder.mat(Color(0.8, 0.84, 0.88))
@@ -130,8 +131,8 @@ func _build_diver() -> void:
 	_forearm_l = arm_l_parts[1]
 	_arm_r = arm_r_parts[0]
 	_forearm_r = arm_r_parts[1]
-	var legs_l: Array = _leg(_visual, -1.0, teal_dark, teal_dark.darkened(0.15))
-	var legs_r: Array = _leg(_visual, 1.0, teal_dark, teal_dark.darkened(0.15))
+	var legs_l: Array = _leg(_visual, -1.0, teal_dark, teal_darker)
+	var legs_r: Array = _leg(_visual, 1.0, teal_dark, teal_darker)
 	_leg_l = legs_l[0]
 	_shin_l = legs_l[1]
 	_leg_r = legs_r[0]
