@@ -63,7 +63,7 @@ func _build() -> void:
 	_petal_mat.roughness = 0.7
 	_petal_mat.emission_enabled = true
 	_petal_mat.emission = Color(col.r, col.g, col.b)
-	_petal_mat.emission_energy_multiplier = 0.18
+	_petal_mat.emission_energy_multiplier = 0.45
 
 	_head = Node3D.new()
 	_head.position = Vector3(0, 1.05, 0)
@@ -140,7 +140,7 @@ func _process(delta: float) -> void:
 	if _shake > 0.0:
 		_shake = maxf(_shake - delta * 4.0, 0.0)
 	if _petal_mat != null:
-		_petal_mat.emission_energy_multiplier = 0.18 + _flash * 1.5
+		_petal_mat.emission_energy_multiplier = 0.45 + _flash * 1.5
 	if _top != null:
 		_top.rotation.z = sin(_time * 1.9 + _seed) * 0.07
 		_top.rotation.x = cos(_time * 1.6 + _seed * 1.3) * 0.05

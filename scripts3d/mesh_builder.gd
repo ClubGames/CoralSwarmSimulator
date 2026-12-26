@@ -4,6 +4,12 @@ extends RefCounted
 ## Статические помощники для сборки low-poly мира из примитивов
 ## в стиле Bee Swarm Simulator: материалы с кэшем, меши, таблички.
 
+const TEX_SAND: Texture2D = preload("res://textures/sand.png")
+const TEX_ROCK: Texture2D = preload("res://textures/rock.png")
+const TEX_WOOD: Texture2D = preload("res://textures/wood.png")
+const TEX_STONE: Texture2D = preload("res://textures/stone.png")
+const TEX_SURFACE: Texture2D = preload("res://textures/surface.png")
+
 static var _mat_cache: Dictionary = {}
 
 
@@ -22,6 +28,13 @@ static func mat(c: Color, emission: float = 0.0) -> StandardMaterial3D:
 		m.emission = Color(c.r, c.g, c.b)
 		m.emission_energy_multiplier = emission
 	_mat_cache[key] = m
+	return m
+
+
+static func tex_mat(c: Color, tex: Texture2D, emission: float = 0.0) -> StandardMaterial3D:
+	var m := mat(c, emission).duplicate() as StandardMaterial3D
+	if tex != null:
+		m.albedo_texture = tex
 	return m
 
 
@@ -48,7 +61,9 @@ static func add_mesh(parent: Node, mesh: Mesh, pos: Vector3, material: Material,
 	mi.position = pos
 	mi.rotation_degrees = rot_deg
 	mi.scale = scl
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Тени включаем всем непрозрачным мешам; прозрачные не отбрасывают.
+	var transparent: bool = material is StandardMaterial3D and (material as StandardMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if transparent else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	parent.add_child(mi)
 	return mi
 

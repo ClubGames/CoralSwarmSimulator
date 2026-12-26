@@ -47,9 +47,10 @@ static func _smooth(a: float, b: float, x: float) -> float:
 
 static func height(x: float, z: float) -> float:
 	# Базовые дюны.
-	var h: float = 0.55 * sin(x * 0.045) * cos(z * 0.06) \
-		+ 0.35 * sin(x * 0.11 + z * 0.07) \
-		+ 0.16 * sin(x * 0.31) * sin(z * 0.27)
+	var h: float = 1.15 * sin(x * 0.045) * cos(z * 0.06) \
+		+ 0.7 * sin(x * 0.11 + z * 0.07) \
+		+ 0.3 * sin(x * 0.31) * sin(z * 0.27) \
+		+ 1.3 * sin(x * 0.013 + 1.7) * cos(z * 0.021 + 0.4)
 	# Центральный коридор тропы спокойнее.
 	var corridor: float = _smooth(7.0, 30.0, absf(z))
 	h *= lerpf(0.15, 1.0, corridor)
@@ -66,7 +67,7 @@ static func height(x: float, z: float) -> float:
 	if x > 660.0 and x < 880.0:
 		var mask_x: float = _smooth(660.0, 710.0, x) * (1.0 - _smooth(830.0, 880.0, x))
 		var trench: float = exp(-pow(z - 35.0, 2.0) / 220.0)
-		h -= 2.3 * mask_x * trench
+		h -= 3.0 * mask_x * trench
 	# Подъём к стенкам мира (дальняя стена выше).
 	var edge: float = _smooth(64.0, 104.0, absf(z))
 	h += edge * edge * (7.5 if z < 0.0 else 5.0)

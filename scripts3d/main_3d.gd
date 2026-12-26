@@ -42,7 +42,10 @@ const WATER_COLORS: Array[Color] = [
 	Color(0.05, 0.2, 0.42),
 	Color(0.22, 0.24, 0.34),
 ]
-const FOG_DENS: Array[float] = [0.010, 0.011, 0.011, 0.015, 0.019]
+const FOG_DENS: Array[float] = [0.0075, 0.0085, 0.0085, 0.012, 0.016]
+const SKY_TOPS: Array[Color] = [Color(0.5, 0.85, 1.0), Color(0.42, 0.8, 0.98), Color(0.4, 0.78, 0.98), Color(0.22, 0.55, 0.88), Color(0.3, 0.55, 0.82)]
+const SKY_HORIZONS: Array[Color] = [Color(0.3, 0.68, 0.9), Color(0.26, 0.64, 0.88), Color(0.28, 0.66, 0.9), Color(0.13, 0.44, 0.76), Color(0.19, 0.44, 0.7)]
+const SKY_GROUNDS: Array[Color] = [Color(0.09, 0.36, 0.52), Color(0.08, 0.33, 0.5), Color(0.09, 0.34, 0.52), Color(0.04, 0.2, 0.42), Color(0.07, 0.22, 0.38)]
 
 var player
 var hud
@@ -63,6 +66,8 @@ var _shop_stands: Array = []
 var _ambient_fish: Array[Dictionary] = []
 var _nav_root: Node3D
 var _snow: CPUParticles3D
+var _sky_mat: ProceduralSkyMaterial
+var _surface_mat: StandardMaterial3D
 var _current_zone: int = -1
 var _autosave_t: float = 0.0
 var _convert_buffer_shells: int = 0
@@ -85,6 +90,7 @@ func _ready() -> void:
 	_build_landmarks()
 	_build_atmosphere()
 	_build_light_rays()
+	_build_surface()
 
 	# Игрок.
 	player = Player3DScript.new()
@@ -100,7 +106,7 @@ func _ready() -> void:
 	_rig.add_child(_pitch)
 	_camera = Camera3D.new()
 	_camera.position = Vector3(0, 0, _cam_dist)
-	_camera.far = 600.0
+	_camera.far = 380.0
 	_pitch.add_child(_camera)
 	_camera.current = true
 	_rig.global_position = start_pos + Vector3(0, 1.6, 0)
@@ -214,8 +220,15 @@ func _zone_at(x: float) -> int:
 func _setup_environment() -> void:
 	var we := WorldEnvironment.new()
 	_env = Environment.new()
-	_env.background_mode = Environment.BG_COLOR
-	_env.background_color = WATER_COLORS[0]
+	_env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	_sky_mat = ProceduralSkyMaterial.new()
+	_sky_mat.sky_top_color = SKY_TOPS[0]
+	_sky_mat.sky_horizon_color = SKY_HORIZONS[0]
+	_sky_mat.ground_horizon_color = SKY_GROUNDS[0]
+	_sky_mat.ground_bottom_color = SKY_GROUNDS[0].darkened(0.55)
+	sky.sky_material = _sky_mat
+	_env.sky = sky
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	_env.ambient_light_color = Color(0.55, 0.82, 0.96)
 	_env.ambient_light_energy = 0.9
@@ -236,7 +249,12 @@ func _setup_environment() -> void:
 	sun.rotation_degrees = Vector3(-52, -35, 12)
 	sun.light_color = Color(0.92, 1.0, 1.0)
 	sun.light_energy = 1.15
-	sun.shadow_enabled = false
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_max_distance = 130.0
+	sun.shadow_bias = 0.06
+	sun.shadow_normal_bias = 2.0
+	sun.shadow_opacity = 0.55
 	add_child(sun)
 
 	var fill := DirectionalLight3D.new()
@@ -281,7 +299,8 @@ func _build_ground_and_decor() -> void:
 
 func _build_terrain() -> void:
 	# Бездна под краями мира.
-	MeshBuilder.ground_plane(self, Vector3(WORLD_X3 * 0.5, -4.5, 0), Vector2(WORLD_X3 + 600.0, 800.0), MeshBuilder.mat(Color(0.03, 0.12, 0.22)))
+	var abyss := MeshBuilder.ground_plane(self, Vector3(WORLD_X3 * 0.5, -4.5, 0), Vector2(WORLD_X3 + 600.0, 800.0), MeshBuilder.tex_mat(Color(0.1, 0.25, 0.35), MeshBuilder.TEX_SAND))
+	abyss.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var step: float = 3.5
@@ -306,12 +325,15 @@ func _build_terrain() -> void:
 			var h11: float = heights[iz2 + 1][ix2 + 1]
 			var slope: float = absf(h10 - h00) + absf(h01 - h00)
 			var base_col: Color = tint.darkened(0.06 + clampf(slope * 0.4, 0.0, 0.32))
+			var rock_col := Color(0.42, 0.4, 0.37)
+			base_col = base_col.lerp(rock_col, clampf((slope - 0.3) * 1.4, 0.0, 0.6))
 			_quad(st, Vector3(x0, h00, z0), Vector3(x0 + step, h10, z0), Vector3(x0, h01, z0 + step), Vector3(x0 + step, h11, z0 + step), base_col, ix2, iz2)
 	var terrain_mesh: ArrayMesh = st.commit()
 	var terrain_mat := StandardMaterial3D.new()
 	terrain_mat.vertex_color_use_as_albedo = true
 	terrain_mat.roughness = 0.95
 	terrain_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	terrain_mat.albedo_texture = MeshBuilder.TEX_SAND
 	var terrain_node := MeshInstance3D.new()
 	terrain_node.mesh = terrain_mesh
 	terrain_node.material_override = terrain_mat
@@ -335,6 +357,7 @@ func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col:
 	for v: Vector3 in [a, c, b, b, c, d]:
 		st.set_color(c1)
 		st.set_normal(nrm)
+		st.set_uv(Vector2(v.x * 0.35, v.z * 0.35))
 		st.add_vertex(v)
 
 
@@ -479,6 +502,24 @@ func _pebbles(pos: Vector3, rng: RandomNumberGenerator) -> void:
 		MeshBuilder.sphere(self, pos + off, r, MeshBuilder.mat(cols[rng.randi_range(0, 2)]), Vector3(1.2, 0.6, 1.0), Vector3(0, rng.randf_range(0, 360), 0))
 
 
+func _build_surface() -> void:
+	var mi := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(1500.0, 620.0)
+	mi.mesh = plane
+	_surface_mat = StandardMaterial3D.new()
+	_surface_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_surface_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_surface_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_surface_mat.albedo_texture = MeshBuilder.TEX_SURFACE
+	_surface_mat.albedo_color = Color(0.85, 1.05, 1.1, 0.5)
+	_surface_mat.uv1_scale = Vector3(26.0, 11.0, 1.0)
+	mi.material_override = _surface_mat
+	mi.position = Vector3(WORLD_X3 * 0.5, 40.0, 0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
 func _build_light_rays() -> void:
 	var rays := Node3D.new()
 	add_child(rays)
@@ -515,8 +556,8 @@ func _volcano(pos: Vector3) -> void:
 	var root := Node3D.new()
 	root.position = _ground_pos(pos)
 	add_child(root)
-	var rock := MeshBuilder.mat(Color(0.17, 0.15, 0.14))
-	var rock2 := MeshBuilder.mat(Color(0.23, 0.19, 0.17))
+	var rock := MeshBuilder.tex_mat(Color(0.42, 0.4, 0.38), MeshBuilder.TEX_ROCK)
+	var rock2 := MeshBuilder.tex_mat(Color(0.55, 0.5, 0.46), MeshBuilder.TEX_ROCK)
 	MeshBuilder.cone(root, Vector3(0, 7.0, 0), 13.0, 14.0, rock)
 	MeshBuilder.cone(root, Vector3(3.5, 5.0, 2.5), 8.0, 10.0, rock2)
 	MeshBuilder.cyl(root, Vector3(0, 13.6, 0), 3.4, 4.0, 1.6, rock2)
@@ -539,8 +580,8 @@ func _shipwreck(pos: Vector3) -> void:
 	root.position = _ground_pos(pos)
 	root.rotation.y = 0.7
 	add_child(root)
-	var wood := MeshBuilder.mat(Color(0.4, 0.27, 0.15))
-	var wood_dark := MeshBuilder.mat(Color(0.3, 0.2, 0.11))
+	var wood := MeshBuilder.tex_mat(Color(0.95, 0.92, 0.88), MeshBuilder.TEX_WOOD)
+	var wood_dark := MeshBuilder.tex_mat(Color(0.68, 0.64, 0.6), MeshBuilder.TEX_WOOD)
 	MeshBuilder.box(root, Vector3(0, 1.5, 0), Vector3(9.0, 2.4, 3.4), wood, Vector3(0, 0, 7))
 	MeshBuilder.box(root, Vector3(0, 2.9, 0), Vector3(8.2, 0.35, 2.9), wood_dark, Vector3(0, 0, 7))
 	MeshBuilder.cone(root, Vector3(5.2, 1.8, 0), 1.7, 3.4, wood, Vector3(0, 0, -90))
@@ -568,8 +609,8 @@ func _castle(pos: Vector3) -> void:
 	root.position = _ground_pos(pos)
 	root.rotation.y = -0.5
 	add_child(root)
-	var stone := MeshBuilder.mat(Color(0.62, 0.58, 0.55))
-	var stone_d := MeshBuilder.mat(Color(0.48, 0.45, 0.44))
+	var stone := MeshBuilder.tex_mat(Color(0.95, 0.93, 0.9), MeshBuilder.TEX_STONE)
+	var stone_d := MeshBuilder.tex_mat(Color(0.72, 0.7, 0.67), MeshBuilder.TEX_STONE)
 	var roof := MeshBuilder.mat(Color(0.95, 0.5, 0.62))
 	MeshBuilder.cyl(root, Vector3(0, 1.2, 0), 4.2, 4.8, 2.4, stone_d)
 	MeshBuilder.cyl(root, Vector3(0, 4.6, -1.2), 2.1, 2.4, 5.4, stone)
@@ -591,8 +632,8 @@ func _ruins(pos: Vector3) -> void:
 	root.position = _ground_pos(pos)
 	root.rotation.y = 0.4
 	add_child(root)
-	var stone := MeshBuilder.mat(Color(0.55, 0.56, 0.58))
-	var stone_d := MeshBuilder.mat(Color(0.42, 0.44, 0.46))
+	var stone := MeshBuilder.tex_mat(Color(0.85, 0.86, 0.88), MeshBuilder.TEX_STONE)
+	var stone_d := MeshBuilder.tex_mat(Color(0.65, 0.67, 0.7), MeshBuilder.TEX_STONE)
 	var spots: Array[Vector3] = [Vector3(-3, 0, -2.5), Vector3(3, 0, -2.5), Vector3(-3, 0, 2.5), Vector3(3, 0, 2.5)]
 	var heights: Array[float] = [5.2, 2.3, 5.2, 3.4]
 	for i: int in range(4):
@@ -660,7 +701,7 @@ func _chest(pos: Vector3, yaw: float) -> void:
 	root.position = _ground_pos(pos)
 	root.rotation.y = yaw
 	add_child(root)
-	var wood := MeshBuilder.mat(Color(0.45, 0.3, 0.16))
+	var wood := MeshBuilder.tex_mat(Color(1.0, 0.98, 0.95), MeshBuilder.TEX_WOOD)
 	var iron := MeshBuilder.mat(Color(0.25, 0.27, 0.32))
 	MeshBuilder.box(root, Vector3(0, 0.45, 0), Vector3(1.7, 0.9, 1.05), wood)
 	MeshBuilder.box(root, Vector3(0, 0.98, 0.42), Vector3(1.7, 0.5, 0.12), wood, Vector3(-38, 0, 0))
@@ -792,11 +833,11 @@ func _generate_flowers() -> void:
 		var zone_x0: float = ZONE_W3 * float(z)
 		var placed: int = 0
 		var guard: int = 0
-		while placed < 30 and guard < 300:
+		while placed < 44 and guard < 460:
 			guard += 1
 			var cx: float = rng.randf_range(zone_x0 + 22.0, zone_x0 + ZONE_W3 - 22.0)
 			var cz: float = rng.randf_range(-68.0, 68.0)
-			var cluster_size: int = rng.randi_range(5, 7)
+			var cluster_size: int = rng.randi_range(7, 10)
 			for i: int in range(cluster_size):
 				var pos := Vector3(
 					clampf(cx + rng.randf_range(-9.0, 9.0), zone_x0 + 8.0, zone_x0 + ZONE_W3 - 8.0), 0,
@@ -1081,6 +1122,8 @@ func _process(delta: float) -> void:
 		_rig.rotation.y = _cam_yaw
 		_pitch.rotation.x = _cam_pitch
 		_camera.position.z = lerpf(_camera.position.z, _cam_dist, clampf(delta * 8.0, 0.0, 1.0))
+	if _surface_mat != null:
+		_surface_mat.uv1_offset = Vector2(fmod(_time * 0.011, 1.0), fmod(_time * 0.007, 1.0))
 	if _snow != null and player != null:
 		_snow.global_position = player.global_position + Vector3(0, 4.0, 0)
 
@@ -1092,8 +1135,12 @@ func _process(delta: float) -> void:
 			hud.show_zone(String(GameData.ZONES[z]["name"]))
 		if _env != null:
 			var water_target: Color = WATER_COLORS[z]
-			_env.background_color = _env.background_color.lerp(water_target, clampf(delta * 0.8, 0.0, 1.0))
 			_env.fog_light_color = _env.fog_light_color.lerp(water_target.lightened(0.3), clampf(delta * 0.8, 0.0, 1.0))
+			if _sky_mat != null:
+				_sky_mat.sky_top_color = _sky_mat.sky_top_color.lerp(SKY_TOPS[z], clampf(delta * 0.8, 0.0, 1.0))
+				_sky_mat.sky_horizon_color = _sky_mat.sky_horizon_color.lerp(SKY_HORIZONS[z], clampf(delta * 0.8, 0.0, 1.0))
+				_sky_mat.ground_horizon_color = _sky_mat.ground_horizon_color.lerp(SKY_GROUNDS[z], clampf(delta * 0.8, 0.0, 1.0))
+				_sky_mat.ground_bottom_color = _sky_mat.ground_bottom_color.lerp(SKY_GROUNDS[z].darkened(0.55), clampf(delta * 0.8, 0.0, 1.0))
 			_env.fog_density = lerpf(_env.fog_density, FOG_DENS[z], clampf(delta * 0.8, 0.0, 1.0))
 
 	# Декоративные рыбки.
