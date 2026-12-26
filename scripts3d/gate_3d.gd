@@ -16,7 +16,7 @@ var _sign: Label3D
 
 
 func setup(p_x: float, p_zone_from: int) -> void:
-	global_position = Vector3(p_x, 0, 0)
+	global_position = Vector3(p_x, TerrainHeight.height(p_x, 0.0) - 2.5, 0)
 	zone_from = p_zone_from
 	var next_zone: Dictionary = GameData.ZONES[p_zone_from + 1]
 	req_level = int(next_zone["req_level"])
@@ -29,8 +29,8 @@ func setup(p_x: float, p_zone_from: int) -> void:
 		var col_node := Node3D.new()
 		col_node.position = Vector3(0, 0, z)
 		add_child(col_node)
-		MeshBuilder.cyl(col_node, Vector3(0, 3.4, 0), 0.45, 0.55, 6.8, bubble_mat)
-		MeshBuilder.sphere(col_node, Vector3(0, 6.9, 0), 0.5, bubble_mat)
+		MeshBuilder.cyl(col_node, Vector3(0, 2.9, 0), 0.45, 0.55, 9.8, bubble_mat)
+		MeshBuilder.sphere(col_node, Vector3(0, 8.3, 0), 0.5, bubble_mat)
 		for b: int in range(3):
 			MeshBuilder.sphere(col_node, Vector3(randf_range(-0.3, 0.3), 1.2 + float(b) * 1.9, randf_range(-0.3, 0.3)),
 				0.16 + float(b) * 0.05, MeshBuilder.mat(Color(0.85, 0.95, 1.0, 0.45), 0.4))

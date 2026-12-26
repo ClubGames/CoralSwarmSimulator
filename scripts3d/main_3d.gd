@@ -10,7 +10,7 @@ const Flower3DScript: Script = preload("res://scripts3d/flower_3d.gd")
 const Orb3DScript: Script = preload("res://scripts3d/orb_3d.gd")
 const Npc3DScript: Script = preload("res://scripts3d/npc_3d.gd")
 const Gate3DScript: Script = preload("res://scripts3d/gate_3d.gd")
-const Converter3DScript: Script = preload("res://scripts3d/converter_3d.gd")
+const Hive3DScript: Script = preload("res://scripts3d/hive_3d.gd")
 const ShopStand3DScript: Script = preload("res://scripts3d/shop_stand_3d.gd")
 const Jellyfish3DScript: Script = preload("res://scripts3d/jellyfish_3d.gd")
 const HudScript: Script = preload("res://scripts/hud.gd")
@@ -19,9 +19,8 @@ const ShopUiScript: Script = preload("res://scripts/shop_ui.gd")
 const ZONE_W3: float = 220.0
 const WORLD_X3: float = 220.0 * 5.0
 const PLAY_Z: float = 88.0
-const SPAWN3: Vector3 = Vector3(34, 0, 4)
-const CONVERTER3: Vector3 = Vector3(14, 0, 6)
-const SHOP3: Vector3 = Vector3(46, 0, -22)
+const SPAWN3: Vector3 = TerrainHeight.SPAWN_POS
+const CONVERTER3: Vector3 = TerrainHeight.HIVE_POS
 const NPC_POS3: Dictionary = {
 	"turtle": Vector3(196, 0, 0),
 	"octopus": Vector3(416, 0, -16),
@@ -59,6 +58,7 @@ var _env: Environment
 
 var _helpers: Array[Node3D] = []
 var _npc_nodes: Dictionary = {}
+var _shop_stands: Array = []
 var _ambient_fish: Array[Dictionary] = []
 var _nav_root: Node3D
 var _current_zone: int = -1
@@ -77,6 +77,7 @@ func _ready() -> void:
 	var saved: Variant = GameState.load_game()
 	_is_new_game = saved == null
 	var start_pos: Vector3 = _convert_saved_pos(saved)
+	start_pos.y = TerrainHeight.height(start_pos.x, start_pos.z)
 	_setup_environment()
 	_build_ground_and_decor()
 	_build_light_rays()
@@ -102,22 +103,27 @@ func _ready() -> void:
 	_rig.rotation.y = _cam_yaw
 	_pitch.rotation.x = _cam_pitch
 
-	# Конвертер и магазин.
-	converter = Converter3DScript.new()
+	# Ракушечный улей и магазины (стойка в каждой зоне).
+	converter = Hive3DScript.new()
 	add_child(converter)
-	converter.global_position = CONVERTER3
+	converter.global_position = _ground_pos(CONVERTER3)
 	converter.set("player", player)
 	converter.converted.connect(_on_converted)
 
-	var shop_stand = ShopStand3DScript.new()
-	add_child(shop_stand)
-	shop_stand.global_position = SHOP3
+	for shop_pos: Vector3 in TerrainHeight.SHOP_POSITIONS:
+		var shop_stand = ShopStand3DScript.new()
+		add_child(shop_stand)
+		shop_stand.global_position = _ground_pos(shop_pos)
+		shop_stand.set("player", player)
+		_shop_stands.append(shop_stand)
 
 	# NPC.
 	for npc_id: String in NPC_POS3.keys():
 		var npc = Npc3DScript.new()
+		npc.set("npc_id", String(npc_id))
 		add_child(npc)
-		npc.setup(String(npc_id), NPC_POS3[npc_id])
+		npc.set("player", player)
+		npc.global_position = _ground_pos(NPC_POS3[npc_id])
 		_npc_nodes[String(npc_id)] = npc
 
 	# Ворота.
@@ -133,7 +139,7 @@ func _ready() -> void:
 	for z: int in range(1, GameData.ZONE_COUNT):
 		var jelly = Jellyfish3DScript.new()
 		add_child(jelly)
-		var anchor := Vector3(ZONE_W3 * float(z) + 110.0, 0, -40.0 + float((z * 37) % 80))
+		var anchor := _ground_pos(Vector3(ZONE_W3 * float(z) + 110.0, 0, -40.0 + float((z * 37) % 80)))
 		jelly.setup(player, anchor, z * 7 + 3)
 
 	# Таблички зон.
@@ -142,7 +148,9 @@ func _ready() -> void:
 		var txt: String = String(zone["name"])
 		if int(zone["req_level"]) > 1:
 			txt += "  ·  уровень %d" % int(zone["req_level"])
-		MeshBuilder.label3d(self, txt, Vector3(ZONE_W3 * float(z) + 18.0, 5.2, -52), 76, Color(1, 1, 1))
+		var label_pos := Vector3(ZONE_W3 * float(z) + 18.0, 0, -52)
+		label_pos.y = TerrainHeight.height(label_pos.x, label_pos.z) + 5.2
+		MeshBuilder.label3d(self, txt, label_pos, 76, Color(1, 1, 1))
 
 	# Стрелка-указатель (конус).
 	_nav_root = Node3D.new()
@@ -174,6 +182,8 @@ func _ready() -> void:
 		hud.show_toast("Плыви к морским цветам — рыбки соберут планктон сами!")
 		await get_tree().create_timer(3.0).timeout
 		hud.show_toast("Квесты даёт Черепаха Тортила — ищи знак «!» в конце рифа.")
+		await get_tree().create_timer(3.0).timeout
+		hud.show_toast("Магазин открывается Tab из любого места. Зажимай Space — рыбки работают быстрее!")
 
 
 func _convert_saved_pos(saved: Variant) -> Vector3:
@@ -226,17 +236,21 @@ func _setup_environment() -> void:
 	add_child(fill)
 
 
+func _ground_pos(pos: Vector3) -> Vector3:
+	pos.y = TerrainHeight.height(pos.x, pos.z)
+	return pos
+
+
 func _build_ground_and_decor() -> void:
-	var reserved: Array[Vector3] = [CONVERTER3, SHOP3, SPAWN3]
+	_build_terrain()
+	var reserved: Array[Vector3] = [CONVERTER3, SPAWN3]
+	for sp: Vector3 in TerrainHeight.SHOP_POSITIONS:
+		reserved.append(sp)
 	for pos: Vector3 in NPC_POS3.values():
 		reserved.append(pos)
 	var rng := RandomNumberGenerator.new()
 	for z: int in range(GameData.ZONE_COUNT):
 		var zone: Dictionary = GameData.ZONES[z]
-		var tint: Color = zone["tint"]
-		var center := Vector3(ZONE_W3 * float(z) + ZONE_W3 * 0.5, 0, 0)
-		MeshBuilder.ground_plane(self, center, Vector2(ZONE_W3 + 2.0, 210.0), MeshBuilder.mat(tint.darkened(0.04)))
-		# Тёмная подложка под водой за пределами зоны.
 		rng.seed = 5000 + z * 131
 		var decor_kind: String = String(zone["decor"])
 		for i: int in range(52):
@@ -254,7 +268,67 @@ func _build_ground_and_decor() -> void:
 		_spawn_ambient_fish(z, rng)
 
 
+func _build_terrain() -> void:
+	# Бездна под краями мира.
+	MeshBuilder.ground_plane(self, Vector3(WORLD_X3 * 0.5, -4.5, 0), Vector2(WORLD_X3 + 600.0, 800.0), MeshBuilder.mat(Color(0.03, 0.12, 0.22)))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var step: float = 3.5
+	var nx: int = int(WORLD_X3 / step) + 1
+	var nz: int = int(PLAY_Z * 2.0 / step) + 1
+	var heights: Array = []
+	for iz: int in range(nz):
+		var row: Array[float] = []
+		var pz: float = -PLAY_Z + float(iz) * step
+		for ix: int in range(nx):
+			row.append(TerrainHeight.height(float(ix) * step, pz))
+		heights.append(row)
+	for iz2: int in range(nz - 1):
+		for ix2: int in range(nx - 1):
+			var x0: float = float(ix2) * step
+			var z0: float = -PLAY_Z + float(iz2) * step
+			var zone_i: int = _zone_at(x0 + step * 0.5)
+			var tint: Color = GameData.ZONES[zone_i]["tint"]
+			var h00: float = heights[iz2][ix2]
+			var h10: float = heights[iz2][ix2 + 1]
+			var h01: float = heights[iz2 + 1][ix2]
+			var h11: float = heights[iz2 + 1][ix2 + 1]
+			var slope: float = absf(h10 - h00) + absf(h01 - h00)
+			var base_col: Color = tint.darkened(0.06 + clampf(slope * 0.4, 0.0, 0.32))
+			_quad(st, Vector3(x0, h00, z0), Vector3(x0 + step, h10, z0), Vector3(x0, h01, z0 + step), Vector3(x0 + step, h11, z0 + step), base_col, ix2, iz2)
+	var terrain_mesh: ArrayMesh = st.commit()
+	var terrain_mat := StandardMaterial3D.new()
+	terrain_mat.vertex_color_use_as_albedo = true
+	terrain_mat.roughness = 0.95
+	terrain_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var terrain_node := MeshInstance3D.new()
+	terrain_node.mesh = terrain_mesh
+	terrain_node.material_override = terrain_mat
+	terrain_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(terrain_node)
+
+
+func _terrain_jitter(ix: int, iz: int) -> float:
+	var n: int = (ix * 73856093) ^ (iz * 19349663) ^ 0x5bf03635
+	n = (n ^ (n >> 13)) * 1274126177
+	return float(n & 1023) / 1023.0
+
+
+func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color, ix: int, iz: int) -> void:
+	var j: float = (_terrain_jitter(ix, iz) - 0.5) * 0.16
+	var c1: Color = col.lightened(j) if j > 0.0 else col.darkened(-j)
+	var nrm: Vector3 = (b - a).cross(c - a)
+	if nrm.y < 0.0:
+		nrm = -nrm
+	nrm = nrm.normalized()
+	for v: Vector3 in [a, c, b, b, c, d]:
+		st.set_color(c1)
+		st.set_normal(nrm)
+		st.add_vertex(v)
+
+
 func _spawn_decor(pos: Vector3, kind: String, rng: RandomNumberGenerator) -> void:
+	pos = _ground_pos(pos)
 	var roll: int = rng.randi_range(0, 9)
 	match kind:
 		"kelp":
@@ -388,7 +462,9 @@ func _spawn_ambient_fish(zone: int, rng: RandomNumberGenerator) -> void:
 
 
 func _generate_flowers() -> void:
-	var reserved: Array[Vector3] = [CONVERTER3, SHOP3, SPAWN3]
+	var reserved: Array[Vector3] = [CONVERTER3, SPAWN3]
+	for sp: Vector3 in TerrainHeight.SHOP_POSITIONS:
+		reserved.append(sp)
 	for pos: Vector3 in NPC_POS3.values():
 		reserved.append(pos)
 	var rng := RandomNumberGenerator.new()
@@ -433,6 +509,7 @@ func _sync_helpers() -> void:
 		add_child(helper)
 		helper.add_to_group("helpers")
 		helper.setup(player, idx, golden)
+		helper.bond_gained.connect(_on_helper_bond)
 		_helpers.append(helper)
 	while _helpers.size() > want:
 		var extra: Node3D = _helpers[_helpers.size() - 1]
@@ -447,6 +524,12 @@ func _sync_helpers() -> void:
 
 func _on_stats_changed() -> void:
 	_sync_helpers()
+	if converter != null and converter.has_method("refresh_cells"):
+		converter.call("refresh_cells", GameState.helper_count + GameState.golden_helper_count, GameState.helper_count, GameState.golden_helper_count)
+
+
+func _on_helper_bond(idx: int) -> void:
+	GameState.add_helper_bond(idx)
 
 
 # ------------------------------- События мира --------------------------------
@@ -504,9 +587,11 @@ func _nearest_interactable() -> Dictionary:
 		if d < best_dist:
 			best_dist = d
 			best = {"kind": "npc", "id": String(npc_id), "dist": d}
-	var d_shop: float = player.global_position.distance_to(SHOP3)
-	if d_shop < best_dist:
-		best = {"kind": "shop", "id": "", "dist": d_shop}
+	for stand: Node3D in _shop_stands:
+		var d_shop: float = player.global_position.distance_to(stand.global_position)
+		if d_shop < best_dist:
+			best_dist = d_shop
+			best = {"kind": "shop", "id": "", "dist": d_shop}
 	return best
 
 
@@ -572,6 +657,19 @@ func _on_dialog_action() -> void:
 	_dialog_mode = ""
 
 
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		var k: InputEventKey = event
+		if k.pressed and not k.echo and k.physical_keycode == KEY_TAB:
+			# Tab ловим до GUI, чтобы фокус кнопок не перехватывал клавишу.
+			if shop_ui != null:
+				if shop_ui.is_open():
+					shop_ui.close_shop()
+				else:
+					shop_ui.open_shop()
+			get_viewport().set_input_as_handled()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var k: InputEventKey = event
@@ -586,7 +684,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					_on_dialog_action()
 				else:
 					_do_interact()
-			elif k.physical_keycode == KEY_B:
+			elif k.physical_keycode == KEY_B or k.physical_keycode == KEY_G:
+				# Магазин открывается из любого места мира.
 				if shop_ui.is_open():
 					shop_ui.close_shop()
 				else:
@@ -618,7 +717,7 @@ func _manual_save() -> void:
 
 func _reset_game() -> void:
 	GameState.reset_all()
-	player.global_position = SPAWN3
+	player.global_position = _ground_pos(SPAWN3)
 	player.velocity = Vector3.ZERO
 	for gate: Node in get_tree().get_nodes_in_group("gates"):
 		if gate.has_method("refresh"):
@@ -639,6 +738,15 @@ func _physics_process(_delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+
+	# Зажатый инструмент: Space / ЛКМ / экранная кнопка — рыбки бьют быстрее.
+	var tool_now: bool = false
+	if hud != null and not hud.is_dialog_open() and not shop_ui.is_open():
+		tool_now = Input.is_physical_key_pressed(KEY_SPACE) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or hud.is_tool_held()
+	if GameState.tool_active != tool_now:
+		GameState.tool_active = tool_now
+		if hud != null and hud.has_method("set_tool_active"):
+			hud.set_tool_active(tool_now)
 
 	# Камера следует за игроком.
 	if _rig != null and player != null:
@@ -666,7 +774,9 @@ func _process(delta: float) -> void:
 		var r: float = float(fish_data["r"])
 		var cx: float = float(fish_data["cx"])
 		var cz: float = float(fish_data["cz"])
-		node.position = Vector3(cx + cos(phase) * r, float(fish_data["y"]) + sin(_time * 1.7 + phase) * 0.3, cz + sin(phase) * r)
+		var nx: float = cx + cos(phase) * r
+		var nz: float = cz + sin(phase) * r
+		node.position = Vector3(nx, TerrainHeight.height(nx, nz) + float(fish_data["y"]) + sin(_time * 1.7 + phase) * 0.3, nz)
 		var dir_sign: float = 1.0 if float(fish_data["speed"]) > 0.0 else -1.0
 		var vel := Vector3(-sin(phase) * dir_sign, 0, cos(phase) * dir_sign)
 		node.rotation.y = atan2(-vel.x, -vel.z)
@@ -709,7 +819,7 @@ func _process(delta: float) -> void:
 	if _convert_buffer_shells > 0:
 		_convert_buffer_t += delta
 		if _convert_buffer_t >= 1.2:
-			hud.show_toast("Конвертер: +%s ракушек" % GameData.fmt(_convert_buffer_shells))
+			hud.show_toast("Ракушечный улей: +%s ракушек" % GameData.fmt(_convert_buffer_shells))
 			Sound.play_coin()
 			_convert_buffer_shells = 0
 			_convert_buffer_t = 0.0

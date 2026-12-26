@@ -1,7 +1,10 @@
 extends Node3D
 
-## Светящаяся рыбка-помощница в 3D: кружит у дайвера, подлетает к цветам
-## в радиусе инструмента и «запинывает» их. Золотые бьют втрое сильнее.
+## Светящаяся рыбка-помощница в 3D: сегментированное тело с полосками,
+## виляющий хвост, корона у золотой. Собирает планктон, качает bond
+## (уровень повышает мощность) и ускоряется, пока зажат инструмент.
+
+signal bond_gained(idx: int)
 
 var player = null
 var is_golden: bool = false
@@ -14,11 +17,10 @@ var _attack_cd: float = 0.0
 var _scan_timer: float = 0.0
 var _vel: Vector3 = Vector3.ZERO
 
-var _body: MeshInstance3D
-var _belly: MeshInstance3D
+var _colored: Array[MeshInstance3D] = []
 var _tail_pivot: Node3D
-var _fin_l: MeshInstance3D
-var _fin_r: MeshInstance3D
+var _fin_l: Node3D
+var _fin_r: Node3D
 var _crown: Node3D
 
 
@@ -39,39 +41,63 @@ func _body_color() -> Color:
 
 func _build() -> void:
 	var col: Color = _body_color()
-	var energy: float = 1.3 if is_golden else 0.85
-	_body = MeshBuilder.sphere(self, Vector3.ZERO, 0.34, MeshBuilder.mat(col, energy), Vector3(0.85, 0.78, 1.4))
-	_belly = MeshBuilder.sphere(self, Vector3(0, -0.1, -0.06), 0.25, MeshBuilder.mat(col.lightened(0.35), energy * 0.7), Vector3(0.8, 0.65, 1.25))
-	# Хвост на пивоте для виляния.
+	var energy: float = 1.15 if is_golden else 0.75
+	var main_mat := MeshBuilder.mat(col, energy)
+	# Сегменты тела: голова крупнее, хвост сужается.
+	_colored.append(MeshBuilder.sphere(self, Vector3(0, 0, -0.28), 0.3, main_mat, Vector3(0.9, 0.85, 1.05)))
+	_colored.append(MeshBuilder.sphere(self, Vector3(0, 0, 0.08), 0.31, main_mat, Vector3(0.85, 0.8, 1.1)))
+	_colored.append(MeshBuilder.sphere(self, Vector3(0, 0.01, 0.4), 0.24, main_mat, Vector3(0.8, 0.72, 1.0)))
+	# Светлое брюшко.
+	_colored.append(MeshBuilder.sphere(self, Vector3(0, -0.13, -0.1), 0.24, MeshBuilder.mat(col.lightened(0.4), energy * 0.6), Vector3(0.75, 0.6, 1.5)))
+	# Полоски-кольца (тонкие цилиндры вдоль тела).
+	var stripe_mat := MeshBuilder.mat(col.darkened(0.25), energy * 0.8)
+	MeshBuilder.cyl(self, Vector3(0, 0, -0.05), 0.285, 0.285, 0.09, stripe_mat, Vector3(90, 0, 0))
+	MeshBuilder.cyl(self, Vector3(0, 0, 0.28), 0.24, 0.24, 0.08, stripe_mat, Vector3(90, 0, 0))
+	# Хвост: пивот с раздвоённым плавником.
 	_tail_pivot = Node3D.new()
-	_tail_pivot.position = Vector3(0, 0, 0.42)
+	_tail_pivot.position = Vector3(0, 0, 0.58)
 	add_child(_tail_pivot)
-	MeshBuilder.box(_tail_pivot, Vector3(0, 0, 0.24), Vector3(0.06, 0.52, 0.42), MeshBuilder.mat(col.darkened(0.18), energy * 0.7))
-	# Спинной и боковые плавники.
-	MeshBuilder.box(self, Vector3(0, 0.3, 0.12), Vector3(0.06, 0.3, 0.42), MeshBuilder.mat(col.darkened(0.1), energy * 0.7), Vector3(-18, 0, 0))
-	_fin_l = MeshBuilder.box(self, Vector3(-0.34, -0.06, 0.02), Vector3(0.34, 0.05, 0.3), MeshBuilder.mat(col.darkened(0.12), energy * 0.6), Vector3(0, 0, 35))
-	_fin_r = MeshBuilder.box(self, Vector3(0.34, -0.06, 0.02), Vector3(0.34, 0.05, 0.3), MeshBuilder.mat(col.darkened(0.12), energy * 0.6), Vector3(0, 0, -35))
-	# Глаза и рот (морда смотрит в -Z).
+	_colored.append(MeshBuilder.box(_tail_pivot, Vector3(0, 0.14, 0.2), Vector3(0.05, 0.34, 0.4), MeshBuilder.mat(col.darkened(0.15), energy * 0.7), Vector3(-24, 0, 0)))
+	_colored.append(MeshBuilder.box(_tail_pivot, Vector3(0, -0.14, 0.2), Vector3(0.05, 0.34, 0.4), MeshBuilder.mat(col.darkened(0.15), energy * 0.7), Vector3(24, 0, 0)))
+	# Спинной плавник.
+	_colored.append(MeshBuilder.cone(self, Vector3(0, 0.34, 0.12), 0.16, 0.4, MeshBuilder.mat(col.darkened(0.08), energy * 0.7), Vector3(-18, 0, 0)))
+	# Боковые плавники на пивотах.
+	_fin_l = Node3D.new()
+	_fin_l.position = Vector3(-0.3, -0.08, -0.1)
+	add_child(_fin_l)
+	_colored.append(MeshBuilder.box(_fin_l, Vector3(-0.2, 0, 0), Vector3(0.4, 0.05, 0.3), MeshBuilder.mat(col.darkened(0.1), energy * 0.6), Vector3(0, 18, 0)))
+	_fin_r = Node3D.new()
+	_fin_r.position = Vector3(0.3, -0.08, -0.1)
+	add_child(_fin_r)
+	_colored.append(MeshBuilder.box(_fin_r, Vector3(0.2, 0, 0), Vector3(0.4, 0.05, 0.3), MeshBuilder.mat(col.darkened(0.1), energy * 0.6), Vector3(0, -18, 0)))
+	# Глаза с бликами и рот.
 	var eye_mat := MeshBuilder.mat(Color(0.05, 0.08, 0.12))
-	MeshBuilder.sphere(self, Vector3(-0.17, 0.08, -0.36), 0.065, eye_mat)
-	MeshBuilder.sphere(self, Vector3(0.17, 0.08, -0.36), 0.065, eye_mat)
-	MeshBuilder.box(self, Vector3(0, -0.13, -0.46), Vector3(0.17, 0.05, 0.06), MeshBuilder.mat(Color(0.1, 0.2, 0.3)))
+	for side: float in [-1.0, 1.0]:
+		MeshBuilder.sphere(self, Vector3(0.19 * side, 0.09, -0.48), 0.075, eye_mat)
+		MeshBuilder.sphere(self, Vector3(0.19 * side - 0.025, 0.13, -0.53), 0.028, MeshBuilder.mat(Color.WHITE, 1.2))
+	MeshBuilder.box(self, Vector3(0, -0.14, -0.56), Vector3(0.16, 0.05, 0.05), MeshBuilder.mat(Color(0.1, 0.2, 0.3)))
 	# Корона золотой рыбки.
 	_crown = Node3D.new()
-	_crown.position = Vector3(0, 0.3, -0.08)
+	_crown.position = Vector3(0, 0.3, -0.2)
 	add_child(_crown)
-	var gold := MeshBuilder.mat(Color(1.0, 0.72, 0.18), 0.7)
+	var gold := MeshBuilder.mat(Color(1.0, 0.72, 0.18), 0.9)
 	for i: int in range(3):
-		MeshBuilder.cone(_crown, Vector3(-0.16 + float(i) * 0.16, 0.1, 0), 0.08, 0.22, gold)
+		MeshBuilder.cone(_crown, Vector3(-0.16 + float(i) * 0.16, 0.1, 0), 0.08, 0.24, gold)
+	MeshBuilder.sphere(_crown, Vector3(0, 0.24, 0), 0.055, MeshBuilder.mat(Color(1.0, 0.45, 0.55), 1.2))
 
 
 func set_golden_visual() -> void:
-	if _body == null:
-		return
 	var col: Color = _body_color()
-	var energy: float = 1.3 if is_golden else 0.85
-	_body.material_override = MeshBuilder.mat(col, energy)
-	_belly.material_override = MeshBuilder.mat(col.lightened(0.35), energy * 0.7)
+	var energy: float = 1.35 if is_golden else 0.75
+	for mi: MeshInstance3D in _colored:
+		var kind: int = _colored.find(mi)
+		var c: Color = col
+		match kind:
+			3:
+				c = col.lightened(0.4)
+			4, 5, 6, 7, 8, 9, 10:
+				c = col.darkened(0.15)
+		mi.material_override = MeshBuilder.mat(c, energy * (0.7 if kind >= 3 else 1.0))
 	if _crown != null:
 		_crown.visible = is_golden
 
@@ -82,8 +108,10 @@ func set_golden(v: bool) -> void:
 
 
 func power() -> int:
-	var base: int = GameState.tool_power()
-	return base * 3 if is_golden else base
+	var base: float = float(GameState.tool_power()) * GameState.helper_power_mult(helper_index)
+	if is_golden:
+		base *= 3.0
+	return maxi(int(round(base)), 1)
 
 
 func current_target():
@@ -97,14 +125,13 @@ func _process(delta: float) -> void:
 	if player == null:
 		return
 
-	# Виляние хвостом и плавниками.
 	if _tail_pivot != null:
-		_tail_pivot.rotation.y = sin(_time * 11.0 + float(helper_index) * 1.7) * 0.5
-	var flap: float = sin(_time * 9.0 + float(helper_index)) * 0.35
+		_tail_pivot.rotation.y = sin(_time * 11.0 + float(helper_index) * 1.7) * 0.55
+	var flap: float = sin(_time * 9.0 + float(helper_index)) * 0.4
 	if _fin_l != null:
-		_fin_l.rotation.z = deg_to_rad(35.0) + flap
+		_fin_l.rotation.z = flap
 	if _fin_r != null:
-		_fin_r.rotation.z = deg_to_rad(-35.0) - flap
+		_fin_r.rotation.z = -flap
 
 	var backpack_is_full: bool = GameState.backpack_full()
 	if _scan_timer <= 0.0:
@@ -119,8 +146,10 @@ func _process(delta: float) -> void:
 		else:
 			_fly_to(_target.global_position + Vector3(0, 1.15, 0), 30.0, delta)
 			if global_position.distance_to(_target.global_position + Vector3(0, 0.9, 0)) < 2.8 and _attack_cd <= 0.0:
-				_attack_cd = 0.5
+				# Зажатый инструмент ускоряет удары (как удержание ЛКМ в Bee Swarm).
+				_attack_cd = 0.32 if GameState.tool_active else 0.5
 				_target.take_hit(power(), global_position)
+				bond_gained.emit(helper_index)
 	else:
 		_target = null
 		_orbit_phase += delta * 1.35

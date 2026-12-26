@@ -33,6 +33,8 @@ var _dialog_title: Label
 var _dialog_text: Label
 var _dialog_action_btn: Button
 var _interact_btn: Button
+var _tool_btn: Button
+var _tool_held: bool = false
 var _help_panel: PanelContainer
 var _reset_btn: Button
 var _reset_armed: bool = false
@@ -61,6 +63,23 @@ func _ready() -> void:
 	_refresh_stats()
 	_refresh_backpack()
 	_refresh_quest()
+
+
+func is_tool_held() -> bool:
+	return _tool_held
+
+
+func set_tool_active(on: bool) -> void:
+	if _tool_btn != null:
+		_tool_btn.modulate = Color(1.5, 1.5, 1.5) if on else Color.WHITE
+		_tool_btn.text = "Инструмент: ВКЛ" if on else "Инструмент"
+
+
+func _no_focus(n: Node) -> void:
+	for c: Node in n.get_children():
+		if c is Button:
+			(c as Button).focus_mode = Control.FOCUS_NONE
+		_no_focus(c)
 
 
 func get_joy_vector() -> Vector2:
@@ -230,6 +249,16 @@ func _build() -> void:
 	_interact_btn.pressed.connect(func() -> void: interact_requested.emit())
 	root.add_child(_interact_btn)
 
+	# --- Кнопка инструмента (удерживать) ---
+	_tool_btn = UiStyle.make_button("Инструмент", Color(0.55, 0.3, 0.85, 0.95), 17)
+	_tool_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_tool_btn.position = Vector2(-176, -202)
+	_tool_btn.custom_minimum_size = Vector2(156, 58)
+	_tool_btn.size = Vector2(156, 58)
+	_tool_btn.button_down.connect(func() -> void: _tool_held = true)
+	_tool_btn.button_up.connect(func() -> void: _tool_held = false)
+	root.add_child(_tool_btn)
+
 	# --- Виртуальный джойстик (левый низ) ---
 	_joy_base = _make_joy_panel(150, Color(1, 1, 1, 0.10))
 	_joy_base.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -240,6 +269,7 @@ func _build() -> void:
 	_joy_knob.position = Vector2(42, 42)
 	_joy_base.add_child(_joy_knob)
 
+	_no_focus(root)
 	_build_help(root)
 
 

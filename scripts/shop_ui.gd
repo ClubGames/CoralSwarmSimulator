@@ -8,7 +8,7 @@ signal closed
 var _panel: PanelContainer
 var _content: VBoxContainer
 var _title_label: Label
-var _current_tab: String = "tools"
+var _current_tab: String = "helpers"
 var _is_open: bool = false
 
 
@@ -39,10 +39,10 @@ func _ready() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 8)
 	outer.add_child(tabs)
+	_add_tab(tabs, "helpers", "Рыбки")
 	_add_tab(tabs, "tools", "Инструменты")
 	_add_tab(tabs, "backpacks", "Баллоны")
 	_add_tab(tabs, "fins", "Ласты")
-	_add_tab(tabs, "helpers", "Рыбки")
 	_add_tab(tabs, "special", "Особое ★")
 
 	var scroll := ScrollContainer.new()
@@ -55,6 +55,7 @@ func _ready() -> void:
 	scroll.add_child(_content)
 
 	GameState.stats_changed.connect(_refresh_if_open)
+	_no_focus(_panel)
 
 
 const COL_CLOSE_BTN: Color = Color(0.72, 0.2, 0.18, 0.95)
@@ -95,6 +96,13 @@ func _refresh_if_open() -> void:
 		_refresh()
 
 
+func _no_focus(n: Node) -> void:
+	for c: Node in n.get_children():
+		if c is Button:
+			(c as Button).focus_mode = Control.FOCUS_NONE
+		_no_focus(c)
+
+
 func _refresh() -> void:
 	_title_label.text = "Ракушек: %s    •    Жемчуга: %d" % [GameData.fmt(GameState.shells), GameState.pearls]
 	for child: Node in _content.get_children():
@@ -110,6 +118,7 @@ func _refresh() -> void:
 			_fill_special()
 		_:
 			_fill_tier_tab(GameData.TOOLS, GameState.tool_tier, "power", "мощность сбора", func() -> bool: return GameState.buy_tool())
+	_no_focus(_content)
 
 
 func _make_row() -> HBoxContainer:
@@ -178,7 +187,7 @@ func _fill_helpers() -> void:
 	# Обычные рыбки.
 	var row1: HBoxContainer = _make_row()
 	_row_texts(row1, "Светящаяся рыбка  (у тебя: %d из %d)" % [GameState.helper_count, GameData.MAX_HELPERS],
-		"Ещё один помощник: собирает планктон рядом с тобой в 2 раза быстрее, чем в одиночку.",
+		"Ещё один помощник в улье: собирает планктон, качает связь и становится сильнее с уровнем.",
 		"Цена растёт с каждой новой рыбкой")
 	var price: int = GameData.helper_price(GameState.helper_count)
 	var btn1: Button = UiStyle.make_button("", Color(0.12, 0.6, 0.3, 0.95), 16)
@@ -213,7 +222,19 @@ func _fill_helpers() -> void:
 				Sound.play_error()
 			_refresh())
 
-	var hint: Label = UiStyle.make_label("Совет: стая из 6+ рыбок собирает поляну за секунды, но рыбки не делятся на один цветок больше чем вдвоём.", 14, Color(0.8, 0.9, 1.0))
+	# Состав улья: уровень связи каждой рыбки.
+	var total_h: int = GameState.helper_count + GameState.golden_helper_count
+	if total_h > 0:
+		var roster: Array[String] = []
+		for hi: int in range(total_h):
+			if hi >= GameState.helper_count:
+				roster.append("Золотая ур.%d" % GameState.helper_level(hi))
+			else:
+				roster.append("Рыбка ур.%d" % GameState.helper_level(hi))
+		var roster_label: Label = UiStyle.make_label("Ракушечный улей: " + "  •  ".join(roster), 14, Color(1.0, 0.9, 0.6))
+		roster_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_content.add_child(roster_label)
+	var hint: Label = UiStyle.make_label("Совет: рыбки качают связь — уровень растёт, сила ударов тоже. Зажимай Space или экранную кнопку «Инструмент» — стая собирает вдвое быстрее! Больше двух рыбок на один цветок не набегает.", 14, Color(0.8, 0.9, 1.0))
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_content.add_child(hint)
 

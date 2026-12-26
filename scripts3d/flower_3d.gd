@@ -29,6 +29,7 @@ var _hp_fg: MeshInstance3D
 
 func setup(p_zone: int, p_pos: Vector3, p_seed: int) -> void:
 	zone_index = p_zone
+	p_pos.y = TerrainHeight.height(p_pos.x, p_pos.z)
 	global_position = p_pos
 	_seed = float(p_seed % 100) * 0.37
 	var zone: Dictionary = GameData.ZONES[p_zone]
@@ -53,7 +54,8 @@ func _build() -> void:
 
 	_top = Node3D.new()
 	add_child(_top)
-	MeshBuilder.cyl(_top, Vector3(0, 0.55, 0), 0.09, 0.13, 0.85, green, Vector3(4, 0, 3))
+	MeshBuilder.cyl(_top, Vector3(0, 0.4, 0), 0.11, 0.16, 0.55, green)
+	MeshBuilder.cyl(_top, Vector3(0.05, 0.78, 0), 0.08, 0.11, 0.5, green, Vector3(-10, 0, 7))
 
 	# Уникальный материал лепестков для вспышек при ударах.
 	_petal_mat = StandardMaterial3D.new()
@@ -67,11 +69,25 @@ func _build() -> void:
 	_head.position = Vector3(0, 1.05, 0)
 	_top.add_child(_head)
 	MeshBuilder.sphere(_head, Vector3.ZERO, 0.24, MeshBuilder.mat(Color(1.0, 0.84, 0.38), 0.35))
-	var petals: int = 6
+	var petals: int = 8
 	for i: int in range(petals):
 		var a: float = TAU * float(i) / float(petals)
-		var pp := Vector3(cos(a) * 0.42, -0.08, sin(a) * 0.42)
-		MeshBuilder.sphere(_head, pp, 0.21, _petal_mat, Vector3(1.25, 0.62, 1.25), Vector3(0, -rad_to_deg(a), 0))
+		var pp := Vector3(cos(a) * 0.44, -0.1, sin(a) * 0.44)
+		MeshBuilder.sphere(_head, pp, 0.21, _petal_mat, Vector3(1.35, 0.55, 1.35), Vector3(14, -rad_to_deg(a), 0))
+	# Внутреннее кольцо лепестков поменьше и посветлее.
+	var inner_mat := MeshBuilder.mat(col.lightened(0.3), 0.3)
+	for i2: int in range(5):
+		var a2: float = TAU * float(i2) / 5.0 + 0.4
+		MeshBuilder.sphere(_head, Vector3(cos(a2) * 0.24, 0.08, sin(a2) * 0.24), 0.13, inner_mat, Vector3(1.2, 0.6, 1.2), Vector3(20, -rad_to_deg(a2), 0))
+	# Тычинки-шарики на тонких ножках + шишечки в центре.
+	for i3: int in range(3):
+		var a3: float = TAU * float(i3) / 3.0 + 0.9
+		var base3 := Vector3(cos(a3) * 0.12, 0.1, sin(a3) * 0.12)
+		MeshBuilder.cyl(_head, base3 + Vector3(0, 0.12, 0), 0.02, 0.025, 0.26, green_dark, Vector3(rad_to_deg(sin(a3) * 0.35), 0, rad_to_deg(-cos(a3) * 0.35)))
+		MeshBuilder.sphere(_head, base3 + Vector3(cos(a3) * 0.09, 0.27, sin(a3) * 0.09), 0.065, MeshBuilder.mat(col.lightened(0.45), 1.1))
+	for i4: int in range(4):
+		var a4: float = TAU * float(i4) / 4.0 + 0.2
+		MeshBuilder.sphere(_head, Vector3(cos(a4) * 0.13, 0.16, sin(a4) * 0.13), 0.07, MeshBuilder.mat(Color(1.0, 0.75, 0.3), 0.7))
 
 	# Росток на время отрастания.
 	_sprout = MeshBuilder.cone(self, Vector3(0, 0.3, 0), 0.18, 0.55, MeshBuilder.mat(Color(0.35, 0.8, 0.4)))
@@ -110,6 +126,9 @@ func _die() -> void:
 	for i: int in range(yield_count):
 		var offset := Vector3(randf_range(-1.4, 1.4), randf_range(1.0, 1.7), randf_range(-1.4, 1.4))
 		orb_spawned.emit(global_position + offset, ptype)
+	# Иногда цветок роняет золотой токен (как токены пчёл в Bee Swarm).
+	if randf() < 0.2:
+		orb_spawned.emit(global_position + Vector3(0, 1.8, 0), "bonus")
 	_respawn_timer = _total_respawn * randf_range(0.8, 1.3)
 	flower_died.emit(self)
 

@@ -23,9 +23,12 @@ func setup(p_pos: Vector3, p_type: String, p_target) -> void:
 	_root = Node3D.new()
 	add_child(_root)
 	var idx: int = GameData.plankton_index(ptype)
-	var col: Color = GameData.PLANKTON_COLORS[idx] if idx >= 0 else Color.WHITE
-	MeshBuilder.sphere(_root, Vector3.ZERO, 0.17, MeshBuilder.mat(Color(col.r, col.g, col.b, 0.9), 1.5))
-	MeshBuilder.sphere(_root, Vector3.ZERO, 0.08, MeshBuilder.mat(Color.WHITE, 1.8))
+	var col: Color = Color(1.0, 0.84, 0.3) if ptype == "bonus" else (GameData.PLANKTON_COLORS[idx] if idx >= 0 else Color.WHITE)
+	var orb_r: float = 0.26 if ptype == "bonus" else 0.17
+	MeshBuilder.sphere(_root, Vector3.ZERO, orb_r, MeshBuilder.mat(Color(col.r, col.g, col.b, 0.9), 1.5))
+	MeshBuilder.sphere(_root, Vector3.ZERO, orb_r * 0.5, MeshBuilder.mat(Color.WHITE, 1.8))
+	if ptype == "bonus":
+		MeshBuilder.cone(_root, Vector3(0, orb_r + 0.12, 0), 0.1, 0.26, MeshBuilder.mat(Color(1.0, 0.84, 0.3), 1.4))
 
 
 func _dest() -> Vector3:

@@ -8,6 +8,7 @@ signal plankton_changed
 signal level_up(new_level: int)
 signal quest_changed
 signal quest_completed(quest: Dictionary, reward_shells: int, reward_pearls: int, reward_xp: int)
+signal helper_bond_changed
 
 const SAVE_PATH: String = "user://coral_swarm_save.json"
 
@@ -28,6 +29,13 @@ var total_collected: int = 0
 var total_converted_shells: int = 0
 
 var sound_on: bool = true
+
+## Зажата ли кнопка инструмента игроком (Space / ЛКМ / экранная кнопка) —
+## рыбки в этом режиме собирают заметно быстрее, как в Bee Swarm.
+var tool_active: bool = false
+
+## Bond-опыт рыбок (по индексу слота: сначала обычные, потом золотые).
+var helper_bond: Array[int] = []
 
 var boost_shells_until: float = 0.0
 var boost_xp_until: float = 0.0
@@ -234,6 +242,7 @@ func buy_helper() -> bool:
 	if price < 0 or not spend_shells(price):
 		return false
 	helper_count += 1
+	_ensure_helper_slots()
 	stats_changed.emit()
 	_quest_sync_static()
 	return true
@@ -244,8 +253,60 @@ func buy_golden_helper() -> bool:
 	if price < 0 or not spend_pearls(price):
 		return false
 	golden_helper_count += 1
+	_ensure_helper_slots()
 	stats_changed.emit()
 	return true
+
+
+func _ensure_helper_slots() -> void:
+	var target: int = helper_count + golden_helper_count
+	while helper_bond.size() < target:
+		helper_bond.append(0)
+	while helper_bond.size() > target:
+		helper_bond.pop_back()
+
+
+static func bond_needed(level: int) -> int:
+	return int(18.0 * pow(float(maxi(level, 1)), 1.4))
+
+
+func helper_level(idx: int) -> int:
+	_ensure_helper_slots()
+	if idx < 0 or idx >= helper_bond.size():
+		return 1
+	var rem: int = helper_bond[idx]
+	var lvl: int = 1
+	while lvl < 25 and rem >= bond_needed(lvl):
+		rem -= bond_needed(lvl)
+		lvl += 1
+	return lvl
+
+
+func helper_bond_progress(idx: int) -> float:
+	_ensure_helper_slots()
+	if idx < 0 or idx >= helper_bond.size():
+		return 0.0
+	var rem: int = helper_bond[idx]
+	var lvl: int = 1
+	while lvl < 25 and rem >= bond_needed(lvl):
+		rem -= bond_needed(lvl)
+		lvl += 1
+	return float(rem) / float(maxi(bond_needed(lvl), 1))
+
+
+func helper_power_mult(idx: int) -> float:
+	return minf(1.0 + 0.12 * float(helper_level(idx) - 1), 3.4)
+
+
+func add_helper_bond(idx: int, amount: int = 1) -> void:
+	_ensure_helper_slots()
+	if idx < 0 or idx >= helper_bond.size():
+		return
+	var before: int = helper_level(idx)
+	helper_bond[idx] += amount
+	helper_bond_changed.emit()
+	if helper_level(idx) != before:
+		stats_changed.emit()
 
 
 func buy_boost(kind: String) -> bool:
@@ -393,6 +454,7 @@ func save_game(player_pos: Variant) -> void:
 		"total_collected": total_collected,
 		"total_converted_shells": total_converted_shells,
 		"sound_on": sound_on,
+		"helper_bond": helper_bond.duplicate(),
 		"boost_shells_until": boost_shells_until,
 		"boost_xp_until": boost_xp_until,
 		"npc_next_index": npc_next_index.duplicate(),
@@ -442,6 +504,11 @@ func load_game() -> Variant:
 	total_collected = int(d.get("total_collected", 0))
 	total_converted_shells = int(d.get("total_converted_shells", 0))
 	sound_on = bool(d.get("sound_on", true))
+	var hb: Array = d.get("helper_bond", [])
+	helper_bond.clear()
+	for v in hb:
+		helper_bond.append(int(v))
+	_ensure_helper_slots()
 	boost_shells_until = float(d.get("boost_shells_until", 0.0))
 	boost_xp_until = float(d.get("boost_xp_until", 0.0))
 	npc_next_index = (d.get("npc_next_index", {}) as Dictionary).duplicate()
@@ -470,6 +537,7 @@ func reset_all() -> void:
 	fin_tier = 0
 	helper_count = GameData.START_HELPERS
 	golden_helper_count = 0
+	helper_bond = [0, 0]
 	total_collected = 0
 	total_converted_shells = 0
 	boost_shells_until = 0.0

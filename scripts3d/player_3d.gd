@@ -1,19 +1,24 @@
 extends CharacterBody3D
 
-## Игрок-дайвер в 3D: блочный плывущий аквалангист (как на иконке),
-## движение относительно поворота камеры, спринт, взмахи ластами и руками.
+## Игрок-дайвер в 3D: детальный блочный аквалангист, плывущий лицом
+## вперёд (-Z). Сегментированные руки-ноги с анимацией гребли, лицо
+## за стеклом маски, баллон с вентилем и шлангом. Движение относительно
+## поворота камеры, высота — по рельефу дна.
 
 var touch_vector: Vector2 = Vector2.ZERO
 var cam_yaw: float = 0.0
 var slow_timer: float = 0.0
+var _boost_timer: float = 0.0
 
 var _visual: Node3D
-var _fin_l: MeshInstance3D
-var _fin_r: MeshInstance3D
-var _arm_l: MeshInstance3D
-var _arm_r: MeshInstance3D
-var _arm_l_base_x: float = 0.0
-var _arm_r_base_x: float = 0.0
+var _arm_l: Node3D
+var _arm_r: Node3D
+var _forearm_l: Node3D
+var _forearm_r: Node3D
+var _leg_l: Node3D
+var _leg_r: Node3D
+var _shin_l: Node3D
+var _shin_r: Node3D
 var _slow_ring: MeshInstance3D
 var _anim: float = 0.0
 var _kick_phase: float = 0.0
@@ -25,31 +30,29 @@ func _ready() -> void:
 	var col := CollisionShape3D.new()
 	var cs := CapsuleShape3D.new()
 	cs.radius = 0.5
-	cs.height = 1.8
+	cs.height = 1.9
 	col.shape = cs
 	col.position = Vector3(0, 1.0, 0)
 	add_child(col)
 
-	# Тень-пятно на дне.
-	MeshBuilder.sphere(self, Vector3(0, 0.06, 0), 0.6,
-		MeshBuilder.mat(Color(0, 0, 0, 0.22)), Vector3(1.4, 0.12, 2.0))
+	# Тень-пятно на дне (ходит за дайвером по рельефу).
+	MeshBuilder.sphere(self, Vector3(0, 0.05, 0), 0.6,
+		MeshBuilder.mat(Color(0, 0, 0, 0.22)), Vector3(1.5, 0.12, 2.1))
 
 	_visual = Node3D.new()
 	_visual.position = Vector3(0, 1.15, 0)
 	add_child(_visual)
 	_build_diver()
 
-	# Кольцо замедления от медузы.
 	var torus := TorusMesh.new()
-	torus.inner_radius = 0.8
-	torus.outer_radius = 0.98
+	torus.inner_radius = 0.85
+	torus.outer_radius = 1.05
 	torus.rings = 24
 	torus.ring_segments = 8
-	_slow_ring = MeshBuilder.add_mesh(self, torus, Vector3(0, 0.35, 0),
+	_slow_ring = MeshBuilder.add_mesh(self, torus, Vector3(0, 0.3, 0),
 		MeshBuilder.mat(Color(0.75, 0.55, 1.0, 0.75), 0.8))
 	_slow_ring.visible = false
 
-	# Пузырьки из-под маски.
 	var particles := CPUParticles3D.new()
 	particles.amount = 12
 	particles.lifetime = 1.6
@@ -72,55 +75,101 @@ func _ready() -> void:
 	add_child(particles)
 
 
+func _limb(parent: Node, side: float, mat: Material) -> Array:
+	# Пивот плеча -> верхняя часть руки -> пивот локтя -> предплечье и кисть.
+	var shoulder := Node3D.new()
+	shoulder.position = Vector3(0.5 * side, 0.05, -0.38)
+	parent.add_child(shoulder)
+	MeshBuilder.sphere(shoulder, Vector3.ZERO, 0.19, mat)
+	MeshBuilder.capsule(shoulder, Vector3(0.1 * side, -0.16, 0.06), 0.14, 0.55, mat, Vector3(18, 0, 18.0 * side))
+	var elbow := Node3D.new()
+	elbow.position = Vector3(0.2 * side, -0.34, 0.14)
+	shoulder.add_child(elbow)
+	MeshBuilder.capsule(elbow, Vector3(0.06 * side, -0.12, 0.18), 0.12, 0.5, mat, Vector3(55, 0, 10.0 * side))
+	MeshBuilder.box(elbow, Vector3(0.08 * side, -0.16, 0.48), Vector3(0.2, 0.12, 0.26), MeshBuilder.mat(Color(0.98, 0.78, 0.58)))
+	return [shoulder, elbow]
+
+
+func _leg(parent: Node, side: float, mat: Material, dark: Material) -> Array:
+	# Пивот бедра -> бедро -> пивот колена -> голень и ласта.
+	var hip := Node3D.new()
+	hip.position = Vector3(0.19 * side, -0.05, 0.62)
+	parent.add_child(hip)
+	MeshBuilder.capsule(hip, Vector3(0, -0.02, 0.3), 0.17, 0.75, mat, Vector3(90, 0, 0))
+	var knee := Node3D.new()
+	knee.position = Vector3(0, -0.04, 0.62)
+	hip.add_child(knee)
+	MeshBuilder.capsule(knee, Vector3(0, 0, 0.26), 0.14, 0.6, dark, Vector3(90, 0, 0))
+	# Ласта: основная пластина + загнутый носок.
+	MeshBuilder.box(knee, Vector3(0, 0.03, 0.72), Vector3(0.26, 0.06, 0.55), MeshBuilder.mat(Color(1.0, 0.5, 0.15)))
+	MeshBuilder.box(knee, Vector3(0, 0.09, 1.02), Vector3(0.24, 0.06, 0.18), MeshBuilder.mat(Color(1.0, 0.58, 0.22)), Vector3(-24, 0, 0))
+	return [hip, knee]
+
+
 func _build_diver() -> void:
-	var teal := MeshBuilder.mat(Color(0.08, 0.55, 0.62))
+	var teal := MeshBuilder.mat(Color(0.08, 0.56, 0.64))
 	var teal_dark := MeshBuilder.mat(Color(0.06, 0.42, 0.5))
 	var skin := MeshBuilder.mat(Color(0.98, 0.78, 0.58))
 	var orange := MeshBuilder.mat(Color(1.0, 0.5, 0.15))
-	var silver := MeshBuilder.mat(Color(0.78, 0.82, 0.86))
+	var silver := MeshBuilder.mat(Color(0.8, 0.84, 0.88))
 	var dark := MeshBuilder.mat(Color(0.16, 0.18, 0.22))
 	var yellow := MeshBuilder.mat(Color(1.0, 0.78, 0.2))
 
-	# Тело горизонтально (лицом к -Z), как плывущий аквалангист.
-	MeshBuilder.capsule(_visual, Vector3(0, 0, 0.15), 0.42, 1.5, teal, Vector3(90, 0, 0))
-	MeshBuilder.sphere(_visual, Vector3(0, 0, 0.62), 0.4, teal_dark, Vector3(1.0, 0.95, 1.0))
-	# Жёлтый пояс.
-	MeshBuilder.cyl(_visual, Vector3(0, 0, 0.45), 0.44, 0.44, 0.18, yellow, Vector3(90, 0, 0))
+	# Тело горизонтально лицом к -Z.
+	MeshBuilder.capsule(_visual, Vector3(0, 0, 0.18), 0.43, 1.55, teal, Vector3(90, 0, 0))
+	MeshBuilder.sphere(_visual, Vector3(0, 0, 0.66), 0.41, teal_dark, Vector3(1.0, 0.95, 1.0))
+	MeshBuilder.cyl(_visual, Vector3(0, 0, 0.5), 0.45, 0.45, 0.2, MeshBuilder.mat(Color(0.16, 0.2, 0.24)), Vector3(90, 0, 0))
+	MeshBuilder.box(_visual, Vector3(0, 0.42, 0.5), Vector3(0.22, 0.1, 0.22), MeshBuilder.mat(Color(1.0, 0.8, 0.3), 0.6))
+	# Светоотражающие полоски на рукавах позже — грудной фонарь и лампочка.
+	MeshBuilder.sphere(_visual, Vector3(0, -0.32, -0.42), 0.1, MeshBuilder.mat(Color(1.0, 0.95, 0.7), 1.6))
 
-	# Ноги и ласты сзади (+Z).
+	# Руки и ноги на пивотах.
+	var arm_l_parts: Array = _limb(_visual, -1.0, teal)
+	var arm_r_parts: Array = _limb(_visual, 1.0, teal)
+	_arm_l = arm_l_parts[0]
+	_forearm_l = arm_l_parts[1]
+	_arm_r = arm_r_parts[0]
+	_forearm_r = arm_r_parts[1]
+	var legs_l: Array = _leg(_visual, -1.0, teal_dark, teal_dark.darkened(0.15))
+	var legs_r: Array = _leg(_visual, 1.0, teal_dark, teal_dark.darkened(0.15))
+	_leg_l = legs_l[0]
+	_shin_l = legs_l[1]
+	_leg_r = legs_r[0]
+	_shin_r = legs_r[1]
+
+	# Баллон: тело, два ремня, вентиль и шланг к регулятору.
+	MeshBuilder.capsule(_visual, Vector3(0, 0.46, 0.2), 0.25, 1.1, silver, Vector3(90, 0, 0))
+	for zz: float in [-0.08, 0.45]:
+		MeshBuilder.cyl(_visual, Vector3(0, 0.46, zz), 0.27, 0.27, 0.13, dark, Vector3(90, 0, 0))
+	MeshBuilder.sphere(_visual, Vector3(0, 0.54, -0.38), 0.1, orange)
+	MeshBuilder.cyl(_visual, Vector3(0.3, 0.34, -0.5), 0.045, 0.045, 0.55, dark, Vector3(38, 0, -18))
+	MeshBuilder.cyl(_visual, Vector3(0.22, 0.05, -0.78), 0.045, 0.045, 0.5, dark, Vector3(72, 0, -8))
+
+	# Голова: капюшон сзади-сверху, лицо, глаза, маска со стеклом, регулятор.
+	MeshBuilder.sphere(_visual, Vector3(0, 0.2, -0.8), 0.39, teal_dark, Vector3(1.0, 0.95, 1.0))
+	MeshBuilder.sphere(_visual, Vector3(0, 0.0, -0.94), 0.33, skin)
+	var eye_mat := MeshBuilder.mat(Color(0.08, 0.08, 0.12))
 	for side: float in [-1.0, 1.0]:
-		MeshBuilder.capsule(_visual, Vector3(0.18 * side, -0.02, 1.0), 0.16, 0.95, teal_dark, Vector3(90, 0, 0))
-	var fin_mesh_l := MeshBuilder.box(_visual, Vector3(-0.18, 0.04, 1.62), Vector3(0.24, 0.07, 0.62), orange)
-	var fin_mesh_r := MeshBuilder.box(_visual, Vector3(0.18, 0.04, 1.62), Vector3(0.24, 0.07, 0.62), orange)
-	_fin_l = fin_mesh_l
-	_fin_r = fin_mesh_r
-
-	# Руки по бокам (взмахи в _process).
-	_arm_l = MeshBuilder.capsule(_visual, Vector3(-0.58, -0.05, -0.3), 0.15, 0.9, teal, Vector3(65, 0, 25))
-	_arm_r = MeshBuilder.capsule(_visual, Vector3(0.58, -0.05, -0.3), 0.15, 0.9, teal, Vector3(65, 0, -25))
-	_arm_l_base_x = _arm_l.rotation.x
-	_arm_r_base_x = _arm_r.rotation.x
-	MeshBuilder.sphere(_visual, Vector3(-0.8, -0.2, -0.62), 0.17, skin)
-	MeshBuilder.sphere(_visual, Vector3(0.8, -0.2, -0.62), 0.17, skin)
-
-	# Баллон на спине (сверху, +Y) и вентиль.
-	MeshBuilder.capsule(_visual, Vector3(0, 0.44, 0.18), 0.24, 1.05, silver, Vector3(90, 0, 0))
-	MeshBuilder.cyl(_visual, Vector3(0, 0.44, 0.32), 0.26, 0.26, 0.12, dark, Vector3(90, 0, 0))
-	MeshBuilder.sphere(_visual, Vector3(0, 0.5, -0.38), 0.09, orange)
-
-	# Голова, маска, трубка и регулятор.
-	MeshBuilder.sphere(_visual, Vector3(0, 0.1, -0.88), 0.37, skin)
-	MeshBuilder.box(_visual, Vector3(0, 0.16, -1.16), Vector3(0.58, 0.24, 0.18), MeshBuilder.mat(Color(0.1, 0.32, 0.68)))
-	MeshBuilder.box(_visual, Vector3(0, 0.16, -1.26), Vector3(0.48, 0.16, 0.05), MeshBuilder.mat(Color(0.55, 0.9, 1.0), 0.5))
-	MeshBuilder.cyl(_visual, Vector3(0, -0.1, -1.05), 0.09, 0.09, 0.22, dark, Vector3(90, 0, 0))
-	MeshBuilder.cyl(_visual, Vector3(0.36, 0.38, -0.92), 0.05, 0.05, 0.55, yellow, Vector3(0, 0, -12))
-
-	# Грудной фонарик.
-	MeshBuilder.sphere(_visual, Vector3(0, -0.3, -0.4), 0.1, MeshBuilder.mat(Color(1.0, 0.95, 0.7), 1.6))
+		MeshBuilder.sphere(_visual, Vector3(0.13 * side, 0.06, -1.2), 0.055, eye_mat)
+		MeshBuilder.sphere(_visual, Vector3(0.13 * side - 0.02, 0.1, -1.24), 0.02, MeshBuilder.mat(Color.WHITE, 0.8))
+	MeshBuilder.box(_visual, Vector3(0, -0.13, -1.18), Vector3(0.16, 0.035, 0.03), MeshBuilder.mat(Color(0.45, 0.25, 0.18)), Vector3(0, 0, 6))
+	# Маска: рама и прозрачное стекло спереди.
+	MeshBuilder.box(_visual, Vector3(0, 0.13, -1.16), Vector3(0.62, 0.27, 0.14), MeshBuilder.mat(Color(0.1, 0.34, 0.7)))
+	MeshBuilder.box(_visual, Vector3(0, 0.13, -1.25), Vector3(0.52, 0.19, 0.05), MeshBuilder.mat(Color(0.6, 0.92, 1.0, 0.35), 0.5))
+	MeshBuilder.box(_visual, Vector3(0, 0.2, -1.28), Vector3(0.52, 0.05, 0.02), MeshBuilder.mat(Color(1, 1, 1, 0.7)))
+	# Дыхательная трубка и регулятор во рту.
+	MeshBuilder.cyl(_visual, Vector3(0.34, 0.36, -0.9), 0.05, 0.05, 0.55, yellow, Vector3(0, 0, -10))
+	MeshBuilder.cyl(_visual, Vector3(0.36, 0.62, -0.9), 0.06, 0.06, 0.16, yellow, Vector3(0, 0, 70))
+	MeshBuilder.cyl(_visual, Vector3(0, -0.12, -1.08), 0.09, 0.1, 0.2, dark, Vector3(90, 0, 0))
+	MeshBuilder.sphere(_visual, Vector3(0, -0.12, -1.2), 0.07, MeshBuilder.mat(Color(0.5, 0.55, 0.6)))
 
 
 func apply_slow(duration: float) -> void:
 	slow_timer = maxf(slow_timer, duration)
+
+
+func apply_speed_boost(duration: float) -> void:
+	_boost_timer = maxf(_boost_timer, duration)
 
 
 func collect_point() -> Vector3:
@@ -130,6 +179,8 @@ func collect_point() -> Vector3:
 func _physics_process(delta: float) -> void:
 	if slow_timer > 0.0:
 		slow_timer -= delta
+	if _boost_timer > 0.0:
+		_boost_timer -= delta
 
 	var iv := Vector2.ZERO
 	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
@@ -152,6 +203,8 @@ func _physics_process(delta: float) -> void:
 	var speed: float = 17.0 * GameState.fin_mult()
 	if sprint:
 		speed *= 1.35
+	if _boost_timer > 0.0:
+		speed *= 1.3
 	if slow_timer > 0.0:
 		speed *= 0.45
 
@@ -165,7 +218,7 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	position.x = clampf(position.x, 5.0, 1095.0)
 	position.z = clampf(position.z, -88.0, 88.0)
-	position.y = 0.0
+	position.y = TerrainHeight.height(position.x, position.z)
 
 	var moving: bool = move.length() > 0.05
 	_moving_factor = lerpf(_moving_factor, 1.0 if moving else 0.0, clampf(delta * 8.0, 0.0, 1.0))
@@ -178,12 +231,25 @@ func _process(delta: float) -> void:
 	_anim += delta
 	_kick_phase += delta * (2.5 + 9.0 * _moving_factor)
 	var kick: float = sin(_kick_phase)
-	_fin_l.rotation.x = kick * 0.55 * _moving_factor
-	_fin_r.rotation.x = -kick * 0.55 * _moving_factor
-	_arm_l.rotation.x = _arm_l_base_x + kick * 0.45 * _moving_factor
-	_arm_r.rotation.x = _arm_r_base_x - kick * 0.45 * _moving_factor
+	var mf: float = _moving_factor
+	if _leg_l != null:
+		_leg_l.rotation.x = kick * 0.32 * mf
+		_leg_r.rotation.x = -kick * 0.32 * mf
+		_shin_l.rotation.x = sin(_kick_phase - 1.1) * 0.42 * mf
+		_shin_r.rotation.x = sin(_kick_phase - 1.1 + PI) * 0.42 * mf
+	if _arm_l != null:
+		if GameState.tool_active:
+			_arm_l.rotation.x = -1.1 + sin(_anim * 9.0) * 0.3
+			_arm_r.rotation.x = -1.1 + sin(_anim * 9.0 + PI) * 0.3
+		else:
+			_arm_l.rotation.x = -kick * 0.4 * mf
+			_arm_r.rotation.x = kick * 0.4 * mf
+	if _forearm_l != null and _forearm_l != _arm_l:
+		_forearm_l.rotation.x = -0.35 - kick * 0.3 * mf
+	if _forearm_r != null and _forearm_r != _arm_r:
+		_forearm_r.rotation.x = -0.35 + kick * 0.3 * mf
 	_visual.position.y = 1.15 + sin(_anim * 2.2) * 0.07
-	_visual.rotation.x = sin(_kick_phase * 0.5) * 0.06 * _moving_factor
+	_visual.rotation.x = sin(_kick_phase * 0.5) * 0.05 * mf
 	if _slow_ring != null:
 		_slow_ring.visible = slow_timer > 0.0
 		if _slow_ring.visible:
