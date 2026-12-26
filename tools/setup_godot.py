@@ -23,16 +23,20 @@ import tempfile
 import urllib.request
 import zipfile
 
+
+def log(msg: str) -> None:
+    print(msg, file=sys.stderr, flush=True)
+
 VERSION = os.environ.get("GODOT_VERSION", "4.3-stable")
 BASE_URL = "https://github.com/godotengine/godot/releases/download/{v}"
 
 
 def download(url: str, dest: str) -> None:
-    print(f"Скачиваю {url}", flush=True)
+    log(f"Скачиваю {url}")
     req = urllib.request.Request(url, headers={"User-Agent": "coral-swarm-ci"})
     with urllib.request.urlopen(req) as resp, open(dest, "wb") as f:
         shutil.copyfileobj(resp, f, length=1024 * 1024)
-    print(f"  -> {dest} ({os.path.getsize(dest) // (1024 * 1024)} МБ)", flush=True)
+    log(f"  -> {dest} ({os.path.getsize(dest) // (1024 * 1024)} МБ)")
 
 
 def templates_dir() -> str:
@@ -85,7 +89,7 @@ def install_godot(workdir: str) -> str:
     binary = os.path.join(workdir, binary_name)
     if system != "Windows":
         os.chmod(binary, 0o755)
-    print(f"Godot готов: {binary}", flush=True)
+    log(f"Godot готов: {binary}")
     return binary
 
 
@@ -93,7 +97,7 @@ def install_templates(workdir: str) -> None:
     dest = templates_dir()
     marker = os.path.join(dest, "version.txt")
     if os.path.exists(marker):
-        print(f"Шаблоны уже установлены: {dest}", flush=True)
+        log(f"Шаблоны уже установлены: {dest}")
         return
     archive = os.path.join(workdir, f"Godot_v{VERSION}_export_templates.tpz")
     download(
@@ -112,7 +116,7 @@ def install_templates(workdir: str) -> None:
             shutil.copytree(src, dst, dirs_exist_ok=True)
         else:
             shutil.copy2(src, dst)
-    print(f"Шаблоны экспорта установлены в {dest}", flush=True)
+    log(f"Шаблоны экспорта установлены в {dest}")
 
 
 def write_editor_settings(sdk_path: str, keystore: str) -> None:
@@ -137,7 +141,7 @@ def write_editor_settings(sdk_path: str, keystore: str) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
-    print(f"Настройки редактора записаны: {path}", flush=True)
+    log(f"Настройки редактора записаны: {path}")
 
 
 def main() -> int:
@@ -155,7 +159,8 @@ def main() -> int:
         install_templates(workdir)
     if args.sdk_path or args.keystore:
         write_editor_settings(args.sdk_path, args.keystore)
-    # Последняя строка — путь к бинарнику (для захвата в CI).
+    # Единственная строка в stdout — путь к бинарнику (для захвата в CI),
+    # весь прогресс пишется в stderr.
     print(binary, flush=True)
     return 0
 

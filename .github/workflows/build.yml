@@ -21,12 +21,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Download Godot + export templates
-        id: godot
         shell: bash
         run: |
-          GODOT_BIN="$(python tools/setup_godot.py --workdir "$RUNNER_TEMP/godot")"
+          GODOT_BIN="$(python tools/setup_godot.py --workdir "$RUNNER_TEMP/godot" | tail -n 1)"
           echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+          python --version
           "$GODOT_BIN" --version
 
       - name: Import project
@@ -58,13 +63,17 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Locate Android SDK (preinstalled on the runner)
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/cmdline-tools/latest/bin:$SDK/platform-tools" >> "$GITHUB_PATH"
+          ls "$SDK" || true
 
       - name: Install Android SDK packages
         run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          yes | sdkmanager --sdk_root="$ANDROID_SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          sdkmanager --sdk_root="$ANDROID_SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Create debug keystore
         run: |
@@ -77,7 +86,7 @@ jobs:
 
       - name: Download Godot + export templates + editor settings
         run: |
-          GODOT_BIN="$(python3 tools/setup_godot.py --workdir "$RUNNER_TEMP/godot" --sdk-path "$ANDROID_SDK_ROOT" --keystore "$HOME/.android/debug.keystore")"
+          GODOT_BIN="$(python3 tools/setup_godot.py --workdir "$RUNNER_TEMP/godot" --sdk-path "$ANDROID_SDK_ROOT" --keystore "$HOME/.android/debug.keystore" | tail -n 1)"
           echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
           "$GODOT_BIN" --version
 

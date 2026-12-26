@@ -92,7 +92,7 @@ def main() -> int:
         text = wf.read_text(encoding="utf-8")
         check("--export-release" in text and "Windows Desktop" in text, "CI собирает Windows")
         check("--export-debug" in text and "Android" in text, "CI собирает Android")
-        check("setup-java" in text and "setup-android" in text, "CI ставит Java 17 и Android SDK")
+        check("setup-java" in text and "sdkmanager" in text, "CI ставит Java 17 и Android SDK (sdkmanager)")
 
     print()
     if FAILURES:
