@@ -28,9 +28,9 @@ func _build() -> void:
 	MeshBuilder.cyl(self, Vector3(0, 0.4, 0), 3.4, 4.2, 0.8, rock)
 	MeshBuilder.cyl(self, Vector3(0, 1.2, 0.4), 1.1, 1.5, 1.2, rock)
 	# Башенки сзади (-Z... вход смотрит на +Z к игроку).
-	_tower(Vector3(-2.4, 0, -1.6), 2.9, 0.85, pink)
-	_tower(Vector3(0, 0, -2.2), 3.8, 1.05, coral)
-	_tower(Vector3(2.4, 0, -1.6), 2.9, 0.85, violet)
+	_tower(Vector3(-2.4, 0, -1.6), 2.9, 0.85, Color(1.0, 0.55, 0.62))
+	_tower(Vector3(0, 0, -2.2), 3.8, 1.05, Color(1.0, 0.65, 0.45))
+	_tower(Vector3(2.4, 0, -1.6), 2.9, 0.85, Color(0.95, 0.5, 0.75))
 	# Арка-вход спереди.
 	MeshBuilder.box(self, Vector3(-1.5, 1.3, 1.9), Vector3(0.55, 2.6, 0.55), coral)
 	MeshBuilder.box(self, Vector3(1.5, 1.3, 1.9), Vector3(0.55, 2.6, 0.55), coral)
@@ -73,15 +73,15 @@ func _build() -> void:
 	spark.radial_segments = 6
 	spark.rings = 4
 	spark.material = MeshBuilder.mat(Color(1.0, 0.88, 0.45), 1.8)
-	particles.draw_pass_1 = spark
+	particles.mesh = spark
 	particles.position = Vector3(0, 2.6, 0.3)
 	add_child(particles)
 
 
-func _tower(pos: Vector3, height: float, radius: float, material: Material) -> void:
-	MeshBuilder.cyl(self, pos + Vector3(0, height * 0.5 + 0.7, 0), radius * 0.85, radius, height, material)
-	MeshBuilder.sphere(self, pos + Vector3(0, height + 0.7 + radius * 0.5, 0), radius * 1.05, material)
-	MeshBuilder.sphere(self, pos + Vector3(0, height + 0.7 + radius * 1.35, 0), radius * 0.42, material.lightened(0.15) if material is StandardMaterial3D else material)
+func _tower(pos: Vector3, height: float, radius: float, col: Color) -> void:
+	MeshBuilder.cyl(self, pos + Vector3(0, height * 0.5 + 0.7, 0), radius * 0.85, radius, height, MeshBuilder.mat(col))
+	MeshBuilder.sphere(self, pos + Vector3(0, height + 0.7 + radius * 0.5, 0), radius * 1.05, MeshBuilder.mat(col))
+	MeshBuilder.sphere(self, pos + Vector3(0, height + 0.7 + radius * 1.35, 0), radius * 0.42, MeshBuilder.mat(col.lightened(0.15)))
 
 
 func _process(delta: float) -> void:

@@ -83,9 +83,9 @@ func _ready() -> void:
 
 	# Игрок.
 	player = Player3DScript.new()
+	add_child(player)
 	player.global_position = start_pos
 	player.rotation.y = -PI * 0.5
-	add_child(player)
 	player.set("cam_yaw", _cam_yaw)
 
 	# Камера: риг -> питч -> камера.
@@ -104,14 +104,14 @@ func _ready() -> void:
 
 	# Конвертер и магазин.
 	converter = Converter3DScript.new()
+	add_child(converter)
 	converter.global_position = CONVERTER3
 	converter.set("player", player)
-	add_child(converter)
 	converter.converted.connect(_on_converted)
 
 	var shop_stand = ShopStand3DScript.new()
-	shop_stand.global_position = SHOP3
 	add_child(shop_stand)
+	shop_stand.global_position = SHOP3
 
 	# NPC.
 	for npc_id: String in NPC_POS3.keys():

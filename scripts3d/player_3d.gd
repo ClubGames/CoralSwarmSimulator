@@ -67,7 +67,7 @@ func _ready() -> void:
 	bubble_mesh.radial_segments = 8
 	bubble_mesh.rings = 6
 	bubble_mesh.material = MeshBuilder.mat(Color(0.85, 0.95, 1.0, 0.55))
-	particles.draw_pass_1 = bubble_mesh
+	particles.mesh = bubble_mesh
 	particles.position = Vector3(0.25, 1.45, -0.8)
 	add_child(particles)
 
