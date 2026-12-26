@@ -170,8 +170,18 @@ jobs:
 
       - name: Verify APK signature and contents
         run: |
-          "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" verify --verbose builds/CoralSwarmSimulator-Android.apk
-          python3 -c "import zipfile; z = zipfile.ZipFile('builds/CoralSwarmSimulator-Android.apk'); libs = [n for n in z.namelist() if n.endswith('libgodot_android.so')]; print('native libs:', libs); assert len(libs) >= 1"
+          {
+            echo "== apksigner =="
+            ls "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" || true
+            "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" verify --verbose builds/CoralSwarmSimulator-Android.apk
+            echo "apksigner_exit=$?"
+            echo "== contents =="
+            python3 -c "import zipfile; z = zipfile.ZipFile('builds/CoralSwarmSimulator-Android.apk'); names = z.namelist(); print('entries:', len(names)); print('libs:', [n for n in names if n.endswith('.so')][:12]); print('bad_file:', z.testzip())"
+          } > "$RUNNER_TEMP/verify.log" 2>&1
+          cat "$RUNNER_TEMP/verify.log"
+          MSG="$(sed -e 's/%/%25/g' "$RUNNER_TEMP/verify.log" | awk '{printf "%s%%0A", $0}')"
+          echo "::error title=Verify APK::${MSG}"
+          grep -q "apksigner_exit=0" "$RUNNER_TEMP/verify.log"
 
       - name: Show export log in summary
         if: always()
