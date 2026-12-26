@@ -1123,7 +1123,7 @@ func _process(delta: float) -> void:
 		_pitch.rotation.x = _cam_pitch
 		_camera.position.z = lerpf(_camera.position.z, _cam_dist, clampf(delta * 8.0, 0.0, 1.0))
 	if _surface_mat != null:
-		_surface_mat.uv1_offset = Vector2(fmod(_time * 0.011, 1.0), fmod(_time * 0.007, 1.0))
+		_surface_mat.uv1_offset = Vector3(fmod(_time * 0.011, 1.0), fmod(_time * 0.007, 1.0), 0.0)
 	if _snow != null and player != null:
 		_snow.global_position = player.global_position + Vector3(0, 4.0, 0)
 
