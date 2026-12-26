@@ -127,7 +127,7 @@ func _die() -> void:
 		var offset := Vector3(randf_range(-1.4, 1.4), randf_range(1.0, 1.7), randf_range(-1.4, 1.4))
 		orb_spawned.emit(global_position + offset, ptype)
 	# Иногда цветок роняет золотой токен (как токены пчёл в Bee Swarm).
-	if randf() < 0.2:
+	if randf() < 0.25:
 		orb_spawned.emit(global_position + Vector3(0, 1.8, 0), "bonus")
 	_respawn_timer = _total_respawn * randf_range(0.8, 1.3)
 	flower_died.emit(self)

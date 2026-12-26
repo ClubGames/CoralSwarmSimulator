@@ -29,6 +29,8 @@ var _tool_root: Node3D
 var _shown_tool_tier: int = -1
 var _shown_bp_tier: int = -1
 var _shown_fin_tier: int = -1
+var _spot: SpotLight3D
+var _wake: CPUParticles3D
 
 const TANK_COLORS: Array[Color] = [
 	Color(0.8, 0.84, 0.88), Color(0.62, 0.79, 0.95), Color(0.35, 0.83, 1.0), Color(0.2, 0.9, 0.82),
@@ -89,6 +91,30 @@ func _ready() -> void:
 	particles.position = Vector3(0.25, 1.45, -0.8)
 	add_child(particles)
 
+	# След пузырей за плывущим дайвером.
+	var wake := CPUParticles3D.new()
+	wake.amount = 26
+	wake.lifetime = 1.1
+	wake.direction = Vector3(0, 0.5, 1)
+	wake.spread = 20.0
+	wake.gravity = Vector3(0, 1.3, 0)
+	wake.initial_velocity_min = 0.8
+	wake.initial_velocity_max = 1.7
+	wake.scale_amount_min = 0.6
+	wake.scale_amount_max = 1.2
+	wake.color = Color(0.85, 0.95, 1.0, 0.55)
+	var wake_mesh := SphereMesh.new()
+	wake_mesh.radius = 0.06
+	wake_mesh.height = 0.12
+	wake_mesh.radial_segments = 6
+	wake_mesh.rings = 4
+	wake_mesh.material = MeshBuilder.mat(Color(0.85, 0.95, 1.0, 0.5))
+	wake.mesh = wake_mesh
+	wake.position = Vector3(0, 0.7, 0.9)
+	wake.emitting = false
+	add_child(wake)
+	_wake = wake
+
 
 func _limb(parent: Node, side: float, mat: Material) -> Array:
 	# Пивот плеча -> верхняя часть руки -> пивот локтя -> предплечье и кисть.
@@ -100,6 +126,7 @@ func _limb(parent: Node, side: float, mat: Material) -> Array:
 	var elbow := Node3D.new()
 	elbow.position = Vector3(0.2 * side, -0.34, 0.14)
 	shoulder.add_child(elbow)
+	MeshBuilder.sphere(elbow, Vector3.ZERO, 0.17, MeshBuilder.mat(Color(0.16, 0.18, 0.22)))
 	MeshBuilder.capsule(elbow, Vector3(0.06 * side, -0.12, 0.18), 0.12, 0.5, mat, Vector3(55, 0, 10.0 * side))
 	MeshBuilder.box(elbow, Vector3(0.08 * side, -0.16, 0.48), Vector3(0.2, 0.12, 0.26), MeshBuilder.mat(Color(0.98, 0.78, 0.58)))
 	return [shoulder, elbow]
@@ -114,6 +141,7 @@ func _leg(parent: Node, side: float, mat: Material, dark: Material) -> Array:
 	var knee := Node3D.new()
 	knee.position = Vector3(0, -0.04, 0.62)
 	hip.add_child(knee)
+	MeshBuilder.sphere(knee, Vector3(0, 0.08, 0), 0.19, MeshBuilder.mat(Color(0.16, 0.18, 0.22)))
 	MeshBuilder.capsule(knee, Vector3(0, 0, 0.26), 0.14, 0.6, dark, Vector3(90, 0, 0))
 	# Ласта: основная пластина + загнутый носок.
 	MeshBuilder.box(knee, Vector3(0, 0.03, 0.72), Vector3(0.26, 0.06, 0.55), _fin_mat)
@@ -139,6 +167,21 @@ func _build_diver() -> void:
 	MeshBuilder.box(_visual, Vector3(0, 0.42, 0.5), Vector3(0.22, 0.1, 0.22), MeshBuilder.mat(Color(1.0, 0.8, 0.3), 0.6))
 	# Светоотражающие полоски на рукавах позже — грудной фонарь и лампочка.
 	MeshBuilder.sphere(_visual, Vector3(0, -0.32, -0.42), 0.1, MeshBuilder.mat(Color(1.0, 0.95, 0.7), 1.6))
+	# Жилет (BCD), ремни и пряжка пояса.
+	MeshBuilder.box(_visual, Vector3(0.42, 0.08, -0.18), Vector3(0.2, 0.6, 0.75), teal_dark, Vector3(0, 0, 8))
+	MeshBuilder.box(_visual, Vector3(-0.42, 0.08, -0.18), Vector3(0.2, 0.6, 0.75), teal_dark, Vector3(0, 0, -8))
+	for sx2: float in [-0.26, 0.26]:
+		MeshBuilder.box(_visual, Vector3(sx2, 0.38, -0.05), Vector3(0.17, 0.09, 0.85), MeshBuilder.mat(Color(0.16, 0.18, 0.22)), Vector3(24, 0, 0))
+	MeshBuilder.box(_visual, Vector3(0, -0.44, 0.42), Vector3(0.24, 0.14, 0.1), MeshBuilder.mat(Color(1.0, 0.8, 0.3), 0.7))
+	# Подводный фонарь на груди: ярче, когда инструмент зажат.
+	_spot = SpotLight3D.new()
+	_spot.position = Vector3(0, -0.32, -0.52)
+	_spot.rotation_degrees = Vector3(-6, 0, 0)
+	_spot.light_color = Color(1.0, 0.95, 0.8)
+	_spot.light_energy = 0.7
+	_spot.spot_range = 20.0
+	_spot.spot_angle = 34.0
+	_visual.add_child(_spot)
 
 	# Руки и ноги на пивотах.
 	var arm_l_parts: Array = _limb(_visual, -1.0, teal)
@@ -324,6 +367,11 @@ func _process(delta: float) -> void:
 	if _tool_root != null:
 		var swing: float = sin(_anim * 9.0) * 0.4 if GameState.tool_active else 0.0
 		_tool_root.rotation.x = deg_to_rad(-78.0) + swing
+	if _spot != null:
+		var target_energy: float = 2.4 if GameState.tool_active else 0.7
+		_spot.light_energy = lerpf(_spot.light_energy, target_energy, clampf(delta * 6.0, 0.0, 1.0))
+	if _wake != null:
+		_wake.emitting = _moving_factor > 0.25
 	var kick: float = sin(_kick_phase)
 	var mf: float = _moving_factor
 	if _leg_l != null:

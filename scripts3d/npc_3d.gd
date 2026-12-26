@@ -226,6 +226,7 @@ func _build_shrimp() -> void:
 		var y: float = 1.5 - f * f * 0.09
 		var r: float = 0.52 - f * 0.07
 		_body["seg%d" % i] = MeshBuilder.sphere(self, Vector3(0, y, z), r, orange if i % 2 == 0 else orange_dark, Vector3(0.9, 0.95, 1.0))
+		_body["segb%d" % i] = y
 	MeshBuilder.cone(self, Vector3(0, 0.95, 1.55), 0.2, 0.55, orange_dark, Vector3(70, 0, 0))
 	for i2: int in range(3):
 		var a2: float = -0.5 + float(i2) * 0.5
@@ -272,6 +273,10 @@ func _process(delta: float) -> void:
 		_question.position.y = 3.4 + sin(_time * 3.0 + 1.0) * 0.18
 		_question.visible = GameState.quest_is_from(npc_id)
 	match npc_id:
+		"turtle":
+			var th = _body.get("head", null)
+			if th != null:
+				(th as MeshInstance3D).rotation.x = sin(_time * 1.4) * 0.13
 		"octopus":
 			var tents: Array = _body.get("tentacles", [])
 			for i: int in range(tents.size()):
@@ -284,6 +289,11 @@ func _process(delta: float) -> void:
 			var ants: Array = _body.get("antennae", [])
 			for i4: int in range(ants.size()):
 				(ants[i4] as Node3D).rotation.z = sin(_time * 3.4 + float(i4) * 1.3) * 0.2
+			for si: int in range(5):
+				var seg = _body.get("seg%d" % si, null)
+				var segb: float = float(_body.get("segb%d" % si, 1.5))
+				if seg != null:
+					(seg as MeshInstance3D).position.y = segb + sin(_time * 3.2 - float(si) * 0.9) * 0.09
 		"angler":
 			var bulb = _body.get("bulb", null)
 			if bulb != null:

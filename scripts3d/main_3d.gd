@@ -68,10 +68,17 @@ var _nav_root: Node3D
 var _snow: CPUParticles3D
 var _sky_mat: ProceduralSkyMaterial
 var _surface_mat: StandardMaterial3D
+var _surface_mat2: StandardMaterial3D
+var _sun: DirectionalLight3D
+var _whale: Node3D
+var _gate_crystals: Array = []
 var _current_zone: int = -1
 var _autosave_t: float = 0.0
 var _convert_buffer_shells: int = 0
 var _convert_buffer_t: float = 0.0
+var _combo: int = 0
+var _combo_timer: float = 0.0
+var _cam_shake: float = 0.0
 var _was_quest_completable: bool = false
 var _dialog_npc: String = ""
 var _dialog_mode: String = ""
@@ -179,6 +186,7 @@ func _ready() -> void:
 	hud.shop_requested.connect(func() -> void: shop_ui.open_shop())
 	hud.save_requested.connect(_manual_save)
 	hud.reset_requested.connect(_reset_game)
+	hud.toggle_shadows_requested.connect(_toggle_shadows)
 	hud.dialog_action.connect(_on_dialog_action)
 
 	_sync_helpers()
@@ -245,7 +253,8 @@ func _setup_environment() -> void:
 	we.environment = _env
 	add_child(we)
 
-	var sun := DirectionalLight3D.new()
+	_sun = DirectionalLight3D.new()
+	var sun := _sun
 	sun.rotation_degrees = Vector3(-52, -35, 12)
 	sun.light_color = Color(0.92, 1.0, 1.0)
 	sun.light_energy = 1.15
@@ -282,7 +291,7 @@ func _build_ground_and_decor() -> void:
 		var zone: Dictionary = GameData.ZONES[z]
 		rng.seed = 5000 + z * 131
 		var decor_kind: String = String(zone["decor"])
-		for i: int in range(64):
+		for i: int in range(80):
 			var pos := Vector3(
 				ZONE_W3 * float(z) + rng.randf_range(6.0, ZONE_W3 - 6.0), 0,
 				rng.randf_range(-92.0, 92.0))
@@ -518,6 +527,19 @@ func _build_surface() -> void:
 	mi.position = Vector3(WORLD_X3 * 0.5, 40.0, 0)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+	var mi2 := MeshInstance3D.new()
+	mi2.mesh = plane
+	_surface_mat2 = StandardMaterial3D.new()
+	_surface_mat2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_surface_mat2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_surface_mat2.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_surface_mat2.albedo_texture = MeshBuilder.TEX_SURFACE
+	_surface_mat2.albedo_color = Color(0.8, 1.0, 1.05, 0.3)
+	_surface_mat2.uv1_scale = Vector3(17.0, 7.0, 1.0)
+	mi2.material_override = _surface_mat2
+	mi2.position = Vector3(WORLD_X3 * 0.5, 45.0, 0)
+	mi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi2)
 
 
 func _build_light_rays() -> void:
@@ -694,6 +716,8 @@ func _gate_pillars(x: float) -> void:
 		MeshBuilder.sphere(self, base + Vector3(0, 3.1, 0), 1.35, rock, Vector3(1.0, 1.15, 1.0))
 		MeshBuilder.sphere(self, base + Vector3(0, 4.9, 0), 1.05, rock)
 		MeshBuilder.cone(self, base + Vector3(0, 6.4, 0), 0.8, 1.8, coral)
+		var crys := MeshBuilder.cone(self, base + Vector3(0, 8.1, 0), 0.45, 1.6, MeshBuilder.mat(Color(0.5, 0.95, 1.0, 0.9), 1.3))
+		_gate_crystals.append({"n": crys, "y": base.y + 8.1})
 
 
 func _chest(pos: Vector3, yaw: float) -> void:
@@ -778,6 +802,18 @@ func _build_atmosphere() -> void:
 		fx += rng.randf_range(75.0, 110.0)
 	_make_school(Vector3(350, 0, 18), rng)
 	_make_school(Vector3(815, 0, -8), rng)
+	# Кит-силуэт на горизонте.
+	_whale = Node3D.new()
+	var whale_mat := MeshBuilder.mat(Color(0.16, 0.3, 0.42), 0.15)
+	MeshBuilder.sphere(_whale, Vector3.ZERO, 2.2, whale_mat, Vector3(1.0, 0.75, 3.2))
+	MeshBuilder.sphere(_whale, Vector3(0, 0.3, -6.4), 1.5, whale_mat, Vector3(0.9, 0.7, 1.6))
+	MeshBuilder.box(_whale, Vector3(0, 0.4, 7.6), Vector3(3.4, 0.25, 1.6), whale_mat, Vector3(-18, 0, 0))
+	for wside: float in [-1.0, 1.0]:
+		MeshBuilder.box(_whale, Vector3(2.2 * wside, -0.5, -2.5), Vector3(2.6, 0.18, 1.1), whale_mat, Vector3(0, -25.0 * wside, -12.0 * wside))
+		MeshBuilder.sphere(_whale, Vector3(1.35 * wside, 0.35, -7.4), 0.22, MeshBuilder.mat(Color(0.05, 0.08, 0.12)))
+	_whale.position = Vector3(-80, 15, -64)
+	_whale.rotation.y = -PI * 0.5
+	add_child(_whale)
 	_snow = CPUParticles3D.new()
 	_snow.amount = 140
 	_snow.lifetime = 9.0
@@ -853,6 +889,7 @@ func _generate_flowers() -> void:
 				add_child(flower)
 				flower.setup(z, pos, rng.randi_range(0, 100000))
 				flower.orb_spawned.connect(_on_orb_spawned)
+				flower.flower_died.connect(_on_flower_died)
 				placed += 1
 
 
@@ -902,6 +939,17 @@ func _on_orb_spawned(from_pos: Vector3, ptype: String) -> void:
 
 
 func _on_orb_arrived(ptype: String, _at_pos: Vector3) -> void:
+	if ptype == "bonus":
+		if randf() < 0.3:
+			GameState.pearls += 1
+			hud.show_toast("Золотой токен: +1 жемчуг!")
+		else:
+			var bonus_shells: int = 20 + GameState.level * 5
+			GameState.shells += bonus_shells
+			hud.show_toast("Золотой токен: +%s ракушек!" % GameData.fmt(bonus_shells))
+		GameState.stats_changed.emit()
+		Sound.play_coin()
+		return
 	var added: int = GameState.add_plankton(ptype, 1)
 	if added > 0:
 		GameState.add_xp(2)
@@ -911,12 +959,24 @@ func _on_orb_arrived(ptype: String, _at_pos: Vector3) -> void:
 	_was_quest_completable = GameState.quest_can_complete()
 
 
+func _on_flower_died(_flower: Node3D) -> void:
+	_combo += 1
+	_combo_timer = 3.0
+	if _combo in [10, 20, 35, 50, 75, 100]:
+		var bonus: int = _combo * 2
+		GameState.shells += bonus
+		GameState.stats_changed.emit()
+		hud.show_toast("Комбо x%d! +%s ракушек" % [_combo, GameData.fmt(bonus)])
+		Sound.play_sparkle()
+
+
 func _on_converted(units: int, shells_gained: int) -> void:
 	_convert_buffer_shells += shells_gained
 	_convert_buffer_t += 0.001 * float(units)
 
 
 func _on_level_up(new_level: int) -> void:
+	_cam_shake = 0.5
 	for z: int in range(GameData.ZONE_COUNT):
 		if int(GameData.ZONES[z]["req_level"]) == new_level and z > 0:
 			hud.show_toast("Открыта новая зона: %s!" % String(GameData.ZONES[z]["name"]))
@@ -1082,6 +1142,13 @@ func _manual_save() -> void:
 	hud.show_toast("Игра сохранена!")
 
 
+func _toggle_shadows() -> void:
+	if _sun != null:
+		_sun.shadow_enabled = not _sun.shadow_enabled
+		hud.show_toast("Тени: " + ("вкл" if _sun.shadow_enabled else "выкл"))
+		Sound.play_click()
+
+
 func _reset_game() -> void:
 	GameState.reset_all()
 	player.global_position = _ground_pos(SPAWN3)
@@ -1115,6 +1182,14 @@ func _process(delta: float) -> void:
 		if hud != null and hud.has_method("set_tool_active"):
 			hud.set_tool_active(tool_now)
 
+	# Комбо за быстрые сборы.
+	if _combo_timer > 0.0:
+		_combo_timer -= delta
+		if _combo_timer <= 0.0:
+			_combo = 0
+	if _cam_shake > 0.0:
+		_cam_shake = maxf(_cam_shake - delta * 1.6, 0.0)
+
 	# Камера следует за игроком.
 	if _rig != null and player != null:
 		var target_pos: Vector3 = player.global_position + Vector3(0, 1.6, 0)
@@ -1122,8 +1197,12 @@ func _process(delta: float) -> void:
 		_rig.rotation.y = _cam_yaw
 		_pitch.rotation.x = _cam_pitch
 		_camera.position.z = lerpf(_camera.position.z, _cam_dist, clampf(delta * 8.0, 0.0, 1.0))
+		if _pitch != null:
+			_pitch.position = Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * _cam_shake * 0.22
 	if _surface_mat != null:
 		_surface_mat.uv1_offset = Vector3(fmod(_time * 0.011, 1.0), fmod(_time * 0.007, 1.0), 0.0)
+	if _surface_mat2 != null:
+		_surface_mat2.uv1_offset = Vector3(fmod(-_time * 0.006, 1.0), fmod(_time * 0.004, 1.0), 0.0)
 	if _snow != null and player != null:
 		_snow.global_position = player.global_position + Vector3(0, 4.0, 0)
 
@@ -1142,6 +1221,21 @@ func _process(delta: float) -> void:
 				_sky_mat.ground_horizon_color = _sky_mat.ground_horizon_color.lerp(SKY_GROUNDS[z], clampf(delta * 0.8, 0.0, 1.0))
 				_sky_mat.ground_bottom_color = _sky_mat.ground_bottom_color.lerp(SKY_GROUNDS[z].darkened(0.55), clampf(delta * 0.8, 0.0, 1.0))
 			_env.fog_density = lerpf(_env.fog_density, FOG_DENS[z], clampf(delta * 0.8, 0.0, 1.0))
+
+	# Кит-силуэт медленно проплывает вдоль мира.
+	if _whale != null:
+		_whale.position.x += delta * 7.0
+		if _whale.position.x > WORLD_X3 + 90.0:
+			_whale.position.x = -90.0
+			_whale.position.z = -64.0 if randf() > 0.5 else 64.0
+		_whale.position.y = 15.0 + sin(_time * 0.5) * 1.6
+		_whale.rotation.y = -PI * 0.5 + sin(_time * 1.6) * 0.06
+		_whale.rotation.z = sin(_time * 1.6) * 0.05
+	# Кристаллы у ворот покачиваются.
+	for cd: Dictionary in _gate_crystals:
+		var cn: Node3D = cd["n"]
+		cn.rotation.y += delta * 1.5
+		cn.position.y = float(cd["y"]) + sin(_time * 2.0 + cn.position.x * 0.1) * 0.25
 
 	# Декоративные рыбки.
 	for fish_data: Dictionary in _ambient_fish:

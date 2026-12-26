@@ -7,6 +7,7 @@ signal interact_requested
 signal shop_requested
 signal save_requested
 signal reset_requested
+signal toggle_shadows_requested
 signal dialog_action
 
 const COL_PANEL: Color = Color(0.03, 0.18, 0.3, 0.82)
@@ -172,9 +173,9 @@ func _build() -> void:
 	_menu_panel = PanelContainer.new()
 	_menu_panel.add_theme_stylebox_override("panel", UiStyle.panel_style(Color(0.04, 0.15, 0.27, 0.97), Color(1, 0.9, 0.5, 0.65), 16))
 	_menu_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_menu_panel.position = Vector2(-160, -205)
-	_menu_panel.custom_minimum_size = Vector2(320, 410)
-	_menu_panel.size = Vector2(320, 410)
+	_menu_panel.position = Vector2(-160, -238)
+	_menu_panel.custom_minimum_size = Vector2(320, 476)
+	_menu_panel.size = Vector2(320, 476)
 	_menu_panel.visible = false
 	root.add_child(_menu_panel)
 	var m_box := VBoxContainer.new()
@@ -200,6 +201,10 @@ func _build() -> void:
 	_sound_btn.text = "Звук: вкл" if GameState.sound_on else "Звук: выкл"
 	_sound_btn.pressed.connect(_toggle_sound)
 	m_box.add_child(_sound_btn)
+	var m_shadow: Button = UiStyle.make_button("Тени: показать / скрыть", COL_ACCENT, 17)
+	m_shadow.custom_minimum_size = Vector2(0, 46)
+	m_shadow.pressed.connect(func() -> void: toggle_shadows_requested.emit())
+	m_box.add_child(m_shadow)
 	var m_help: Button = UiStyle.make_button("Помощь", COL_ACCENT, 18)
 	m_help.custom_minimum_size = Vector2(0, 46)
 	m_help.pressed.connect(func() -> void: _help_panel.visible = true)
@@ -387,7 +392,7 @@ func _build_help(root: Control) -> void:
 		+ "• WASD или стрелки — плыть. Shift — спринт.\n"
 		+ "• На телефоне — виртуальный джойстик слева внизу (наклони до упора для спринта).\n"
 		+ "• E (или кнопка справа внизу) — поговорить с NPC и открыть магазин у прилавка.\n"
-		+ "• Магазин открывается клавишей Tab из любого места мира (стойки магазинов стоят в каждой зоне).\n• Esc — меню паузы: магазин, сохранение, звук, помощь.\n• Зажми Space или ЛКМ — инструмент работает, рыбки собирают вдвое быстрее.\n\n"
+		+ "• Магазин открывается клавишей Tab из любого места мира (стойки магазинов стоят в каждой зоне).\n• Esc — меню паузы: магазин, сохранение, звук, тени, помощь.\n• Зажми Space или ЛКМ — инструмент работает, рыбки собирают вдвое быстрее.\n\n"
 		+ "Светящиеся рыбки сами собирают планктон, пока ты рядом с цветком. Чем больше рыбок и мощнее инструмент — тем быстрее сбор.\n"
 		+ "Выполняй квесты обитателей океана, открывай новые зоны за воротами и не дай медузам себя замедлить!",
 		15)
