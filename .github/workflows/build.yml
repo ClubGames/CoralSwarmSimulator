@@ -65,7 +65,15 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p builds
-          "$GODOT_BIN" --headless --path . --export-release "Windows Desktop" "builds/CoralSwarmSimulator-Windows-x86_64.exe" 2>&1 | tee "$RUNNER_TEMP/export-windows.log"
+          # Godot на Windows-раннерах иногда падает на "Safe save / packtmp" (антивирус блокирует временный файл) — повторяем экспорт.
+          for attempt in 1 2 3; do
+            if "$GODOT_BIN" --headless --path . --export-release "Windows Desktop" "builds/CoralSwarmSimulator-Windows-x86_64.exe" 2>&1 | tee "$RUNNER_TEMP/export-windows.log"; then
+              break
+            fi
+            echo "Export attempt $attempt failed, retrying..."
+            rm -f "builds/CoralSwarmSimulator-Windows-x86_64.exe"
+            sleep 5
+          done
           test -f "builds/CoralSwarmSimulator-Windows-x86_64.exe"
           ls -lh builds
 
