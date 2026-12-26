@@ -41,8 +41,10 @@ jobs:
       - name: Export Windows Desktop
         shell: bash
         run: |
+          set -o pipefail
           mkdir -p builds
           "$GODOT_BIN" --headless --path . --export-release "Windows Desktop" "builds/CoralSwarmSimulator-Windows-x86_64.exe" 2>&1 | tee "$RUNNER_TEMP/export-windows.log"
+          test -f "builds/CoralSwarmSimulator-Windows-x86_64.exe"
           ls -lh builds
 
       - name: Show export log in summary
@@ -55,6 +57,8 @@ jobs:
             tail -n 120 "$RUNNER_TEMP/export-windows.log" 2>/dev/null || echo "(нет лога)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          MSG="$(tail -n 45 "$RUNNER_TEMP/export-windows.log" 2>/dev/null | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          echo "::error title=Export log (Windows)::${MSG}"
 
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -111,10 +115,25 @@ jobs:
       - name: Import project
         run: '"$GODOT_BIN" --headless --path . --import'
 
+      - name: Diagnose Android environment
+        run: |
+          {
+            echo "== java =="; java -version 2>&1 || true
+            echo "JAVA_HOME=$JAVA_HOME"
+            echo "== SDK root: $ANDROID_SDK_ROOT =="; ls "$ANDROID_SDK_ROOT" || true
+            echo "== sdkmanager =="; sdkmanager --version 2>&1 || true
+            echo "== keystore =="; ls -la "$HOME/.android" || true
+            echo "== editor settings =="; cat "$HOME/.config/godot/editor_settings-4.3.tres" || true
+            echo "== templates =="; ls "$HOME/.local/share/godot/export_templates/4.3.stable" || true
+          } > "$RUNNER_TEMP/export-android.log" 2>&1
+          cat "$RUNNER_TEMP/export-android.log"
+
       - name: Export Android APK (debug-signed)
         run: |
+          set -o pipefail
           mkdir -p builds
-          "$GODOT_BIN" --headless --path . --export-debug "Android" "builds/CoralSwarmSimulator-Android.apk" 2>&1 | tee "$RUNNER_TEMP/export-android.log"
+          "$GODOT_BIN" --headless --path . --export-debug "Android" "builds/CoralSwarmSimulator-Android.apk" 2>&1 | tee -a "$RUNNER_TEMP/export-android.log"
+          test -f "builds/CoralSwarmSimulator-Android.apk"
           ls -lh builds
 
       - name: Show export log in summary
@@ -126,6 +145,8 @@ jobs:
             tail -n 160 "$RUNNER_TEMP/export-android.log" 2>/dev/null || echo "(нет лога)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          MSG="$(tail -n 70 "$RUNNER_TEMP/export-android.log" 2>/dev/null | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          echo "::error title=Export log (Android)::${MSG}"
 
       - uses: actions/upload-artifact@v4
         if: failure()
