@@ -267,10 +267,10 @@ func _process(delta: float) -> void:
 			_ring.material_override = MeshBuilder.mat(Color(1.0, 0.85, 0.4, alpha), 0.6)
 	if _exclaim != null:
 		_exclaim.position.y = 3.4 + sin(_time * 3.0) * 0.18
-		_exclaim.visible = GameState.has_active_quest(npc_id) == false and GameState.can_accept(npc_id, GameState.level)
+		_exclaim.visible = not GameState.quest_is_from(npc_id) and not GameState.has_active_quest()
 	if _question != null:
 		_question.position.y = 3.4 + sin(_time * 3.0 + 1.0) * 0.18
-		_question.visible = GameState.has_active_quest(npc_id)
+		_question.visible = GameState.quest_is_from(npc_id)
 	match npc_id:
 		"octopus":
 			var tents: Array = _body.get("tentacles", [])
@@ -295,7 +295,7 @@ func set_prompt_pending() -> void:
 
 
 func get_prompt() -> String:
-	if GameState.has_active_quest(npc_id):
+	if GameState.quest_is_from(npc_id):
 		return "Поговорить с " + NAMES.get(npc_id, npc_id) + " [E]"
 	return "Взять задание [E]"
 

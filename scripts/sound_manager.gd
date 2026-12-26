@@ -26,11 +26,12 @@ func _ready() -> void:
 		add_child(p)
 		_players.append(p)
 	_ambience_player = AudioStreamPlayer.new()
-	_ambience_player.stream = S_AMBIENCE
+	var amb := (S_AMBIENCE as AudioStreamWAV).duplicate() as AudioStreamWAV
+	amb.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	amb.loop_begin = 0
+	amb.loop_end = int(amb.get_length() * float(amb.mix_rate))
+	_ambience_player.stream = amb
 	_ambience_player.volume_db = -17.0
-	(S_AMBIENCE as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
-	(S_AMBIENCE as AudioStreamWAV).loop_begin = 0
-	(S_AMBIENCE as AudioStreamWAV).loop_end = int(S_AMBIENCE.get_length() * float(S_AMBIENCE.mix_rate))
 	add_child(_ambience_player)
 	if GameState.sound_on:
 		_ambience_player.play()
