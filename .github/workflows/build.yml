@@ -115,6 +115,25 @@ jobs:
       - name: Import project
         run: '"$GODOT_BIN" --headless --path . --import'
 
+      - name: Inject CI keystore into export preset
+        run: |
+          python3 - <<'PYEOF'
+          import os, pathlib
+          p = pathlib.Path("export_presets.cfg"); s = p.read_text()
+          ks = os.path.expanduser("~/.android/debug.keystore")
+          for key, val in [
+              ("keystore/debug", ks),
+              ("keystore/debug_user", "androiddebugkey"),
+              ("keystore/debug_password", "android"),
+              ("keystore/release", ks),
+              ("keystore/release_user", "androiddebugkey"),
+              ("keystore/release_password", "android"),
+          ]:
+              s = s.replace(f'{key}=""', f'{key}="{val}"')
+          p.write_text(s)
+          print("keystore injected into preset:", ks)
+          PYEOF
+
       - name: Diagnose Android environment
         run: |
           {
@@ -123,7 +142,7 @@ jobs:
             echo "== SDK root: $ANDROID_SDK_ROOT =="; ls "$ANDROID_SDK_ROOT" || true
             echo "== sdkmanager =="; sdkmanager --version 2>&1 || true
             echo "== keystore =="; ls -la "$HOME/.android" || true
-            echo "== editor settings =="; cat "$HOME/.config/godot/editor_settings-4.3.tres" || true
+            echo "== editor settings (export/android) =="; grep "export/android" "$HOME/.config/godot/editor_settings-4.3.tres" || true
             echo "== templates =="; ls "$HOME/.local/share/godot/export_templates/4.3.stable" || true
           } > "$RUNNER_TEMP/export-android.log" 2>&1
           cat "$RUNNER_TEMP/export-android.log"
@@ -145,7 +164,7 @@ jobs:
             tail -n 160 "$RUNNER_TEMP/export-android.log" 2>/dev/null || echo "(нет лога)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          MSG="$(tail -n 70 "$RUNNER_TEMP/export-android.log" 2>/dev/null | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          MSG="$(grep -i -E "error|warn|fail|sdk|keystore|sign|template|preset|daemon|adb|gradle|java" "$RUNNER_TEMP/export-android.log" 2>/dev/null | tail -n 70 | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           echo "::error title=Export log (Android)::${MSG}"
 
       - uses: actions/upload-artifact@v4
