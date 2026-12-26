@@ -141,6 +141,9 @@ jobs:
             echo "JAVA_HOME=$JAVA_HOME"
             echo "== SDK root: $ANDROID_SDK_ROOT =="; ls "$ANDROID_SDK_ROOT" || true
             echo "== sdkmanager =="; sdkmanager --version 2>&1 || true
+            echo "== build-tools =="; ls "$ANDROID_SDK_ROOT/build-tools" 2>&1 || true
+            ls "$ANDROID_SDK_ROOT/build-tools/34.0.0" 2>&1 | head -20 || true
+            echo "== preset =="; grep -A40 'preset.1.options' export_presets.cfg || true
             echo "== keystore =="; ls -la "$HOME/.android" || true
             echo "== editor settings (export/android) =="; grep "export/android" "$HOME/.config/godot/editor_settings-4.3.tres" || true
             echo "== templates =="; ls "$HOME/.local/share/godot/export_templates/4.3.stable" || true
@@ -164,7 +167,7 @@ jobs:
             tail -n 160 "$RUNNER_TEMP/export-android.log" 2>/dev/null || echo "(нет лога)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          MSG="$(grep -i -E "error|warn|fail|sdk|keystore|sign|template|preset|daemon|adb|gradle|java" "$RUNNER_TEMP/export-android.log" 2>/dev/null | tail -n 70 | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          MSG="$(tail -n 170 "$RUNNER_TEMP/export-android.log" 2>/dev/null | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           echo "::error title=Export log (Android)::${MSG}"
 
       - uses: actions/upload-artifact@v4
