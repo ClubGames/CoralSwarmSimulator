@@ -1,0 +1,6 @@
+---
+disable:
+  - max-file-lines
+  - max-line-length
+  - max-public-methods
+  - class-definitions-order

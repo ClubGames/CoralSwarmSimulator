@@ -1,0 +1,246 @@
+name: Build Coral Swarm Simulator
+
+# Сборки Windows и Android на официальных раннерах GitHub.
+# Срабатывает при пуше в любую ветку, pull request и вручную.
+# При пуше тега v* дополнительно создаётся GitHub Release с файлами.
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: "4.3-stable"
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows (.exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download Godot + export templates
+        shell: bash
+        run: |
+          GODOT_BIN="$(python tools/setup_godot.py --workdir "$RUNNER_TEMP/godot" | tail -n 1)"
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+          python --version
+          "$GODOT_BIN" --version
+
+      - name: Import project
+        shell: bash
+        run: '"$GODOT_BIN" --headless --path . --import'
+
+      - name: Smoke test (run the game headlessly for 180 frames)
+        shell: bash
+        run: |
+          set +e
+          "$GODOT_BIN" --headless --path . --quit-after 180 > "$RUNNER_TEMP/smoke.log" 2>&1
+          GODOT_EXIT=$?
+          set -e
+          cat "$RUNNER_TEMP/smoke.log"
+          ERRORS="$(grep -A6 -E "SCRIPT ERROR|Parse Error|Failed loading resource|Invalid call|Nonexistent function|Invalid get index" "$RUNNER_TEMP/smoke.log" | head -n 30 || true)"
+          if [ -n "$ERRORS" ]; then
+            MSG="$(printf "%s\n" "$ERRORS" | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)"
+            echo "::error title=Smoke test::${MSG}"
+            exit 1
+          fi
+          if [ "$GODOT_EXIT" -ne 0 ]; then
+            echo "::error title=Smoke test::Godot exited with code $GODOT_EXIT"
+            exit 1
+          fi
+
+      - name: Export Windows Desktop
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p builds
+          # Godot на Windows-раннерах иногда падает на "Safe save / packtmp" (антивирус блокирует временный файл) — повторяем экспорт.
+          for attempt in 1 2 3; do
+            if "$GODOT_BIN" --headless --path . --export-release "Windows Desktop" "builds/CoralSwarmSimulator-Windows-x86_64.exe" 2>&1 | tee "$RUNNER_TEMP/export-windows.log"; then
+              break
+            fi
+            echo "Export attempt $attempt failed, retrying..."
+            rm -f "builds/CoralSwarmSimulator-Windows-x86_64.exe"
+            sleep 5
+          done
+          test -f "builds/CoralSwarmSimulator-Windows-x86_64.exe"
+          ls -lh builds
+
+      - name: Show export log in summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Export log (Windows)"
+            echo '```'
+            tail -n 120 "$RUNNER_TEMP/export-windows.log" 2>/dev/null || echo "(нет лога)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          MSG="$(awk '/Godot Engine v/{f=1} f' "$RUNNER_TEMP/export-windows.log" 2>/dev/null | tail -n 40 | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)"
+          echo "::error title=Export log (Windows)::${MSG}"
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: export-log-windows
+          path: ${{ runner.temp }}/export-windows.log
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CoralSwarm-Windows
+          path: builds/CoralSwarmSimulator-Windows-x86_64.exe
+          retention-days: 30
+
+  android:
+    name: Android (.apk)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Locate Android SDK (preinstalled on the runner)
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/cmdline-tools/latest/bin:$SDK/platform-tools" >> "$GITHUB_PATH"
+          ls "$SDK" || true
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --sdk_root="$ANDROID_SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          sdkmanager --sdk_root="$ANDROID_SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Create debug keystore
+        run: |
+          mkdir -p "$HOME/.android"
+          keytool -genkeypair -v \
+            -keystore "$HOME/.android/debug.keystore" \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass android -keypass android \
+            -dname "CN=Android Debug,O=ClubGames,C=US"
+
+      - name: Download Godot + export templates + editor settings
+        run: |
+          GODOT_BIN="$(python3 tools/setup_godot.py --workdir "$RUNNER_TEMP/godot" --sdk-path "$ANDROID_SDK_ROOT" --keystore "$HOME/.android/debug.keystore" | tail -n 1)"
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+          "$GODOT_BIN" --version
+
+      - name: Import project
+        run: '"$GODOT_BIN" --headless --path . --import'
+
+      - name: Inject CI keystore into export preset
+        run: |
+          python3 - <<'PYEOF'
+          import os, pathlib
+          p = pathlib.Path("export_presets.cfg"); s = p.read_text()
+          ks = os.path.expanduser("~/.android/debug.keystore")
+          for key, val in [
+              ("keystore/debug", ks),
+              ("keystore/debug_user", "androiddebugkey"),
+              ("keystore/debug_password", "android"),
+              ("keystore/release", ks),
+              ("keystore/release_user", "androiddebugkey"),
+              ("keystore/release_password", "android"),
+          ]:
+              s = s.replace(f'{key}=""', f'{key}="{val}"')
+          p.write_text(s)
+          print("keystore injected into preset:", ks)
+          PYEOF
+
+      - name: Diagnose Android environment
+        run: |
+          {
+            echo "== java =="; java -version 2>&1 || true
+            echo "JAVA_HOME=$JAVA_HOME"
+            echo "== SDK root: $ANDROID_SDK_ROOT =="; ls "$ANDROID_SDK_ROOT" || true
+            echo "== sdkmanager =="; sdkmanager --version 2>&1 || true
+            echo "== build-tools =="; ls "$ANDROID_SDK_ROOT/build-tools" 2>&1 || true
+            ls "$ANDROID_SDK_ROOT/build-tools/34.0.0" 2>&1 | head -20 || true
+            echo "== preset =="; grep -A40 'preset.1.options' export_presets.cfg || true
+            echo "== keystore =="; ls -la "$HOME/.android" || true
+            echo "== editor settings (export/android) =="; grep "export/android" "$HOME/.config/godot/editor_settings-4.3.tres" || true
+            echo "== templates =="; ls "$HOME/.local/share/godot/export_templates/4.3.stable" || true
+          } > "$RUNNER_TEMP/export-android.log" 2>&1
+          cat "$RUNNER_TEMP/export-android.log"
+
+      - name: Export Android APK (debug-signed)
+        run: |
+          set -o pipefail
+          mkdir -p builds
+          "$GODOT_BIN" --headless --path . --export-debug "Android" "builds/CoralSwarmSimulator-Android.apk" 2>&1 | tee -a "$RUNNER_TEMP/export-android.log"
+          test -f "builds/CoralSwarmSimulator-Android.apk"
+          ls -lh builds
+
+      - name: Verify APK signature and contents
+        run: |
+          EXIT_CODE=0
+          {
+            echo "== apksigner =="
+            ls "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" || true
+            "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" verify --verbose builds/CoralSwarmSimulator-Android.apk || EXIT_CODE=$?
+            echo "apksigner_exit=$EXIT_CODE"
+            echo "== contents =="
+            python3 -c "import zipfile; z = zipfile.ZipFile('builds/CoralSwarmSimulator-Android.apk'); names = z.namelist(); print('entries:', len(names)); print('libs:', [n for n in names if n.endswith('.so')][:12]); print('manifest:', 'AndroidManifest.xml' in names); print('bad_file:', z.testzip())"
+          } > "$RUNNER_TEMP/verify.log" 2>&1
+          cat "$RUNNER_TEMP/verify.log"
+          MSG="$(sed -e 's/%/%25/g' "$RUNNER_TEMP/verify.log" | awk '{printf "%s%%0A", $0}' || true)"
+          echo "::error title=Verify APK::${MSG}"
+          python3 -c "import zipfile, sys; z = zipfile.ZipFile('builds/CoralSwarmSimulator-Android.apk'); names = z.namelist(); ok = z.testzip() is None and 'AndroidManifest.xml' in names and any(n.endswith('libgodot_android.so') for n in names); print('APK structure OK:', ok); sys.exit(0 if ok else 1)"
+
+      - name: Show export log in summary
+        if: always()
+        run: |
+          {
+            echo "## Export log (Android)"
+            echo '```'
+            tail -n 160 "$RUNNER_TEMP/export-android.log" 2>/dev/null || echo "(нет лога)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          MSG="$(awk '/Godot Engine v/{f=1} f' "$RUNNER_TEMP/export-android.log" 2>/dev/null | tail -n 55 | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)"
+          echo "::error title=Export log (Android)::${MSG}"
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: export-log-android
+          path: ${{ runner.temp }}/export-android.log
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CoralSwarm-Android
+          path: builds/CoralSwarmSimulator-Android.apk
+          retention-days: 30
+
+  release:
+    name: GitHub Release (по тегу)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*/CoralSwarm*
+          generate_release_notes: true
