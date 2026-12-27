@@ -312,7 +312,7 @@ func _build_terrain() -> void:
 	abyss.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var step: float = 3.5
+	var step: float = 2.2
 	var nx: int = int(WORLD_X3 / step) + 1
 	var nz: int = int(PLAY_Z * 2.0 / step) + 1
 	var heights: Array = []
@@ -335,7 +335,7 @@ func _build_terrain() -> void:
 			var slope: float = absf(h10 - h00) + absf(h01 - h00)
 			var base_col: Color = tint.darkened(0.06 + clampf(slope * 0.4, 0.0, 0.32))
 			var rock_col := Color(0.42, 0.4, 0.37)
-			base_col = base_col.lerp(rock_col, clampf((slope - 0.3) * 1.4, 0.0, 0.6))
+			base_col = base_col.lerp(rock_col, clampf((slope - 0.45) * 1.3, 0.0, 0.7))
 			_quad(st, Vector3(x0, h00, z0), Vector3(x0 + step, h10, z0), Vector3(x0, h01, z0 + step), Vector3(x0 + step, h11, z0 + step), base_col, ix2, iz2)
 	var terrain_mesh: ArrayMesh = st.commit()
 	var terrain_mat := StandardMaterial3D.new()
@@ -735,6 +735,22 @@ func _chest(pos: Vector3, yaw: float) -> void:
 	MeshBuilder.box(root, Vector3(0, 0.72, 0.56), Vector3(0.3, 0.36, 0.1), MeshBuilder.mat(Color(1.0, 0.8, 0.3), 0.9))
 
 
+func _rock_arch(pos: Vector3) -> void:
+	var root := Node3D.new()
+	root.position = _ground_pos(pos)
+	add_child(root)
+	var rock := MeshBuilder.tex_mat(Color(0.55, 0.52, 0.48), MeshBuilder.TEX_ROCK)
+	var torus := TorusMesh.new()
+	torus.inner_radius = 3.2
+	torus.outer_radius = 4.6
+	torus.rings = 24
+	torus.ring_segments = 10
+	MeshBuilder.add_mesh(root, torus, Vector3(0, 1.2, 0), rock, Vector3(0, 90, 0))
+	MeshBuilder.sphere(root, Vector3(0, 0.8, -4.4), 1.5, rock)
+	MeshBuilder.sphere(root, Vector3(0, 0.8, 4.4), 1.5, rock)
+	MeshBuilder.cone(root, Vector3(0, 6.4, 0), 0.7, 1.6, MeshBuilder.mat(Color(0.5, 0.95, 1.0, 0.9), 1.2))
+
+
 func _build_landmarks() -> void:
 	for vp: Vector3 in TerrainHeight.VOLCANOES:
 		_volcano(vp)
@@ -742,6 +758,8 @@ func _build_landmarks() -> void:
 	_castle(Vector3(555, 0, 48))
 	_ruins(Vector3(770, 0, -45))
 	_giant_clam(Vector3(120, 0, 58))
+	_rock_arch(Vector3(282, 0, 0))
+	_rock_arch(Vector3(698, 0, -6))
 	_chest(Vector3(565, 0, -35), 0.5)
 	_chest(Vector3(795, 0, 38), -0.8)
 	var rng := RandomNumberGenerator.new()
@@ -857,6 +875,21 @@ func _spawn_ambient_fish(zone: int, rng: RandomNumberGenerator) -> void:
 		})
 
 
+func _pick_plot(zone_x0: float, rng: RandomNumberGenerator) -> Vector4:
+	var picked := Vector4.ZERO
+	var found: bool = false
+	for pv: Vector4 in TerrainHeight.FIELD_PLOTS:
+		if pv.x >= zone_x0 and pv.x < zone_x0 + ZONE_W3:
+			found = true
+			if rng.randf() < 0.35:
+				picked = pv
+	if found and picked.w <= 0.0:
+		for pv2: Vector4 in TerrainHeight.FIELD_PLOTS:
+			if pv2.x >= zone_x0 and pv2.x < zone_x0 + ZONE_W3:
+				return pv2
+	return picked
+
+
 func _generate_flowers() -> void:
 	var reserved: Array[Vector3] = [CONVERTER3, SPAWN3]
 	for sp: Vector3 in TerrainHeight.SHOP_POSITIONS:
@@ -873,6 +906,12 @@ func _generate_flowers() -> void:
 			guard += 1
 			var cx: float = rng.randf_range(zone_x0 + 22.0, zone_x0 + ZONE_W3 - 22.0)
 			var cz: float = rng.randf_range(-68.0, 68.0)
+			# Большинство цветов растёт на приподнятых полях-плато.
+			if rng.randf() < 0.72:
+				var plot_v: Vector4 = _pick_plot(zone_x0, rng)
+				if plot_v.w > 0.0:
+					cx = plot_v.x + rng.randf_range(-plot_v.z * 0.55, plot_v.z * 0.55)
+					cz = plot_v.y + rng.randf_range(-plot_v.w * 0.55, plot_v.w * 0.55)
 			var cluster_size: int = rng.randi_range(7, 10)
 			for i: int in range(cluster_size):
 				var pos := Vector3(
